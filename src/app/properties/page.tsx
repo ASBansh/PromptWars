@@ -3,36 +3,19 @@
 import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import {
-  Bookmark,
-  Calendar,
-  MapPin,
-  Plus,
-  Send,
-  ShieldCheck,
-  SlidersHorizontal,
-  Users,
-  X,
-} from "lucide-react";
+import { Bookmark, Plus, SlidersHorizontal } from "lucide-react";
 import { PropertyCard } from "@/components/properties/property-card";
+import { PropertyDetailModal } from "@/components/properties/property-detail-modal";
 import { useRoomie } from "@/components/providers/roomie-provider";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { FieldLabel, Input, Select, Textarea } from "@/components/ui/input";
+import { FieldLabel, Input, Select } from "@/components/ui/input";
 import { DemoModeBanner, EmptyState, ErrorBanner, LoadingState } from "@/components/ui/states";
 import {
   ACCOMMODATION_TYPES,
   FURNISHING_OPTIONS,
   INDIAN_CITIES,
 } from "@/config/constants";
-import {
-  formatAccommodationType,
-  formatDateShort,
-  formatFurnishing,
-  formatInr,
-} from "@/lib/utils/format";
-import { connectionRequestSchema } from "@/lib/validations/schemas";
 import type { Property } from "@/types";
 
 export default function PropertiesPage() {
@@ -49,110 +32,110 @@ export default function PropertiesPage() {
   );
 }
 
+type SortOrder = "newest" | "rent_asc" | "rent_desc";
+
 function PropertiesContent() {
   const searchParams = useSearchParams();
   const initialCity = searchParams.get("city") ?? "";
+  const initialPropertyId = searchParams.get("propertyId");
+  const initialSaved = searchParams.get("saved") === "1";
 
   const {
     properties,
     savedPropertyIds,
     toggleSaveProperty,
-    isAuthenticated,
+    isLoading,
+    error,
     isDemoMode,
-    enterDemoMode,
-    sendConnectionRequest,
+    refreshData,
   } = useRoomie();
 
   const [cityFilter, setCityFilter] = useState(initialCity);
   const [localityFilter, setLocalityFilter] = useState("");
+  const [minBudgetFilter, setMinBudgetFilter] = useState("");
   const [maxBudgetFilter, setMaxBudgetFilter] = useState("");
   const [furnishingFilter, setFurnishingFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [availableByFilter, setAvailableByFilter] = useState("");
+  const [savedOnly, setSavedOnly] = useState(initialSaved);
+  const [sortOrder, setSortOrder] = useState<SortOrder>("newest");
 
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
-  const [interestMessage, setInterestMessage] = useState("");
-  const [requestError, setRequestError] = useState<string | null>(null);
-  const [requestSuccess, setRequestSuccess] = useState<string | null>(null);
+  const [manualSelectedId, setManualSelectedId] = useState<string | null>(initialPropertyId);
+  const [dismissedDeepLink, setDismissedDeepLink] = useState(false);
+
+  const selectedProperty = useMemo<Property | null>(() => {
+    const targetId = manualSelectedId ?? (!dismissedDeepLink ? initialPropertyId : null);
+    if (!targetId) return null;
+    return properties.find((p) => p.id === targetId) ?? null;
+  }, [manualSelectedId, dismissedDeepLink, initialPropertyId, properties]);
+
+  const activeProperties = useMemo(
+    () => properties.filter((prop) => prop.status === "active"),
+    [properties]
+  );
 
   const filteredProperties = useMemo(() => {
-    return properties.filter((prop) => {
+    const minCap = minBudgetFilter ? Number(minBudgetFilter) : null;
+    const maxCap = maxBudgetFilter ? Number(maxBudgetFilter) : null;
+
+    const list = activeProperties.filter((prop) => {
+      if (savedOnly && !savedPropertyIds.includes(prop.id)) return false;
       if (cityFilter && prop.city !== cityFilter) return false;
       if (
         localityFilter.trim() &&
-        !prop.locality.toLowerCase().includes(localityFilter.trim().toLowerCase())
+        !prop.locality.toLowerCase().includes(localityFilter.trim().toLowerCase()) &&
+        !prop.title.toLowerCase().includes(localityFilter.trim().toLowerCase())
       ) {
         return false;
       }
-      if (maxBudgetFilter && prop.monthlyRentInr > Number(maxBudgetFilter)) return false;
+      if (minCap !== null && !Number.isNaN(minCap) && prop.monthlyRentInr < minCap) return false;
+      if (maxCap !== null && !Number.isNaN(maxCap) && prop.monthlyRentInr > maxCap) return false;
       if (furnishingFilter && prop.furnishing !== furnishingFilter) return false;
       if (typeFilter && prop.accommodationType !== typeFilter) return false;
       if (availableByFilter && prop.availableFrom > availableByFilter) return false;
       return true;
     });
+
+    return [...list].sort((a, b) => {
+      if (sortOrder === "rent_asc") return a.monthlyRentInr - b.monthlyRentInr;
+      if (sortOrder === "rent_desc") return b.monthlyRentInr - a.monthlyRentInr;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
   }, [
-    properties,
+    activeProperties,
+    savedOnly,
+    savedPropertyIds,
     cityFilter,
     localityFilter,
+    minBudgetFilter,
     maxBudgetFilter,
     furnishingFilter,
     typeFilter,
     availableByFilter,
+    sortOrder,
   ]);
+
+  const hasActiveFilter = Boolean(
+    cityFilter ||
+      localityFilter ||
+      minBudgetFilter ||
+      maxBudgetFilter ||
+      furnishingFilter ||
+      typeFilter ||
+      availableByFilter ||
+      savedOnly
+  );
 
   const resetFilters = () => {
     setCityFilter("");
     setLocalityFilter("");
+    setMinBudgetFilter("");
     setMaxBudgetFilter("");
     setFurnishingFilter("");
     setTypeFilter("");
     setAvailableByFilter("");
-  };
-
-  const handleRequestSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedProperty) return;
-    setRequestError(null);
-    setRequestSuccess(null);
-
-    if (!isAuthenticated) {
-      if (isDemoMode) {
-        enterDemoMode();
-      } else {
-        setRequestError("Sign in to connect with the resident host.");
-        return;
-      }
-    }
-
-    const parsed = connectionRequestSchema.safeParse({
-      receiverId: selectedProperty.ownerId,
-      propertyId: selectedProperty.id,
-      message: interestMessage,
-    });
-
-    if (!parsed.success) {
-      setRequestError(parsed.error.issues[0]?.message ?? "Please check your message.");
-      return;
-    }
-
-    const res = await sendConnectionRequest({
-      receiverId: selectedProperty.ownerId,
-      receiverName: selectedProperty.ownerName,
-      receiverOccupation: selectedProperty.ownerOccupation,
-      receiverCity: selectedProperty.city,
-      propertyId: selectedProperty.id,
-      propertyTitle: selectedProperty.title,
-      message: parsed.data.message,
-      compatibilityScore: null,
-    });
-
-    if (!res.ok) {
-      setRequestError(res.error ?? "Unable to send request.");
-      return;
-    }
-
-    setRequestSuccess("Interest sent to host! Manage it anytime in Connections.");
-    setInterestMessage("");
+    setSavedOnly(false);
+    setSortOrder("newest");
   };
 
   return (
@@ -168,8 +151,9 @@ function PropertiesContent() {
             Rooms & shared apartments across India
           </h1>
           <p className="mt-1 text-sm text-[#4A5562]">
-            Demo listings represent realistic Indian rent, deposits, furnishing, and house rules.
-            Always inspect properties in person before paying a deposit.
+            {isDemoMode
+              ? "Demo listings represent realistic Indian rent, deposits, furnishing, and house rules. Always inspect properties in person before paying a deposit."
+              : "Browse active community room listings with transparent INR rent and deposits. Always inspect homes in person before transferring funds."}
           </p>
         </div>
 
@@ -181,31 +165,43 @@ function PropertiesContent() {
         </Link>
       </div>
 
+      {error && <ErrorBanner message={error} onRetry={refreshData} />}
+
       {/* Filters */}
       <Card>
-        <CardContent>
-          <div className="mb-3 flex items-center justify-between">
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#4A5562]">
               <SlidersHorizontal className="h-3.5 w-3.5" />
               Filter Accommodation
             </span>
-            {(cityFilter ||
-              localityFilter ||
-              maxBudgetFilter ||
-              furnishingFilter ||
-              typeFilter ||
-              availableByFilter) && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={resetFilters}
-                className="text-xs font-semibold text-[#1B5E42] hover:underline cursor-pointer"
+                onClick={() => setSavedOnly((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  savedOnly
+                    ? "border-[#1B5E42] bg-[#EAF3EE] text-[#1B5E42]"
+                    : "border-[#E6E1D8] bg-[#FAF8F5] text-[#4A5562] hover:bg-[#F3EFE9]"
+                }`}
               >
-                Reset filters
+                <Bookmark className={`h-3.5 w-3.5 ${savedOnly ? "fill-current" : ""}`} />
+                Saved only ({savedPropertyIds.length})
               </button>
-            )}
+
+              {hasActiveFilter && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="text-xs font-semibold text-[#1B5E42] hover:underline cursor-pointer"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <FieldLabel htmlFor="prop-city">City</FieldLabel>
               <Select
@@ -223,7 +219,7 @@ function PropertiesContent() {
             </div>
 
             <div>
-              <FieldLabel htmlFor="prop-loc">Locality</FieldLabel>
+              <FieldLabel htmlFor="prop-loc">Locality or title</FieldLabel>
               <Input
                 id="prop-loc"
                 placeholder="Indiranagar, Salt Lake..."
@@ -233,11 +229,25 @@ function PropertiesContent() {
             </div>
 
             <div>
+              <FieldLabel htmlFor="prop-min-budget">Min rent (₹/mo)</FieldLabel>
+              <Input
+                id="prop-min-budget"
+                type="number"
+                step={1000}
+                min={0}
+                placeholder="e.g. 8000"
+                value={minBudgetFilter}
+                onChange={(e) => setMinBudgetFilter(e.target.value)}
+              />
+            </div>
+
+            <div>
               <FieldLabel htmlFor="prop-budget">Max rent (₹/mo)</FieldLabel>
               <Input
                 id="prop-budget"
                 type="number"
                 step={1000}
+                min={0}
                 placeholder="e.g. 20000"
                 value={maxBudgetFilter}
                 onChange={(e) => setMaxBudgetFilter(e.target.value)}
@@ -285,16 +295,46 @@ function PropertiesContent() {
                 onChange={(e) => setAvailableByFilter(e.target.value)}
               />
             </div>
+
+            <div>
+              <FieldLabel htmlFor="prop-sort">Sort by</FieldLabel>
+              <Select
+                id="prop-sort"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+              >
+                <option value="newest">Newest listings</option>
+                <option value="rent_asc">Rent: Low to High</option>
+                <option value="rent_desc">Rent: High to Low</option>
+              </Select>
+            </div>
           </div>
         </CardContent>
       </Card>
 
-      {filteredProperties.length === 0 ? (
+      <div className="flex items-center justify-between text-xs text-[#6E7885]">
+        <span>
+          Showing {filteredProperties.length} of {activeProperties.length} active listing(s)
+        </span>
+      </div>
+
+      {isLoading ? (
+        <LoadingState label="Loading shared homes..." />
+      ) : filteredProperties.length === 0 ? (
         <EmptyState
-          title="No listings match your current filters"
-          description="Try raising your monthly rent limit or clearing the locality filter."
-          actionLabel="Reset filters"
-          onAction={resetFilters}
+          title={
+            savedOnly && savedPropertyIds.length === 0
+              ? "No saved homes yet"
+              : "No listings match your current filters"
+          }
+          description={
+            savedOnly && savedPropertyIds.length === 0
+              ? "Bookmark listings you like to compare rent, deposits, and house rules later."
+              : "Try raising your monthly rent limit or clearing one of the filters."
+          }
+          actionLabel={hasActiveFilter ? "Reset filters" : "Publish a Listing"}
+          onAction={hasActiveFilter ? resetFilters : undefined}
+          actionHref={hasActiveFilter ? undefined : "/properties/create"}
         />
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -304,199 +344,19 @@ function PropertiesContent() {
               property={property}
               isSaved={savedPropertyIds.includes(property.id)}
               onToggleSave={toggleSaveProperty}
-              onSelect={(p) => {
-                setRequestError(null);
-                setRequestSuccess(null);
-                setInterestMessage(
-                  `Hi ${p.ownerName.split(" ")[0]}, I'm interested in your ${p.locality} room (${formatInr(
-                    p.monthlyRentInr
-                  )}/mo). Would love to learn more about the flat.`
-                );
-                setSelectedProperty(p);
-              }}
+              onSelect={(p) => setManualSelectedId(p.id)}
             />
           ))}
         </div>
       )}
 
-      {/* Property Details Modal */}
-      {selectedProperty && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#141C24]/45 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E6E1D8] bg-white p-6 shadow-xl">
-            <div className="flex items-start justify-between gap-4 border-b border-[#E6E1D8] pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {selectedProperty.isDemo ? (
-                    <Badge variant="warning">Demo Listing</Badge>
-                  ) : (
-                    <Badge variant="accent">Community Listing</Badge>
-                  )}
-                  <Badge variant="outline">{formatFurnishing(selectedProperty.furnishing)}</Badge>
-                </div>
-                <h2 className="mt-2 text-xl font-semibold text-[#141C24]">
-                  {selectedProperty.title}
-                </h2>
-                <p className="mt-1 flex items-center gap-1 text-sm text-[#1B5E42]">
-                  <MapPin className="h-4 w-4" />
-                  {selectedProperty.locality}, {selectedProperty.city}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedProperty(null)}
-                aria-label="Close modal"
-                className="rounded-lg p-1.5 text-[#6E7885] hover:bg-[#F3EFE9] hover:text-[#141C24] cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-5">
-              <div className="overflow-hidden rounded-xl border border-[#E6E1D8] bg-[#F3EFE9]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={
-                    selectedProperty.images[0]?.imageUrl ||
-                    "/images/properties/flat-bengaluru.svg"
-                  }
-                  alt={selectedProperty.title}
-                  className="aspect-[16/9] w-full object-cover"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#E6E1D8] bg-[#FAF8F5] p-4 sm:grid-cols-4">
-                <div>
-                  <span className="text-[11px] uppercase text-[#6E7885]">Monthly Rent</span>
-                  <p className="mt-0.5 font-mono text-base font-semibold text-[#141C24]">
-                    {formatInr(selectedProperty.monthlyRentInr)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[11px] uppercase text-[#6E7885]">Security Deposit</span>
-                  <p className="mt-0.5 font-mono text-base font-semibold text-[#141C24]">
-                    {formatInr(selectedProperty.securityDepositInr)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[11px] uppercase text-[#6E7885]">Available From</span>
-                  <p className="mt-0.5 flex items-center gap-1 text-sm font-medium text-[#141C24]">
-                    <Calendar className="h-3.5 w-3.5 text-[#1B5E42]" />
-                    {formatDateShort(selectedProperty.availableFrom)}
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[11px] uppercase text-[#6E7885]">Room Setup</span>
-                  <p className="mt-0.5 text-sm font-medium text-[#141C24]">
-                    {formatAccommodationType(selectedProperty.accommodationType)}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-sm font-semibold text-[#141C24]">About this home</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-[#4A5562]">
-                  {selectedProperty.description}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[#E6E1D8] p-4">
-                <p className="flex items-center gap-2 text-sm font-semibold text-[#141C24]">
-                  <Users className="h-4 w-4 text-[#1B5E42]" />
-                  Occupancy & Host
-                </p>
-                <p className="mt-1 text-xs text-[#4A5562]">
-                  {selectedProperty.occupancySummary} • {selectedProperty.availableRooms} of{" "}
-                  {selectedProperty.totalBedrooms} rooms available • Hosted by{" "}
-                  <strong className="text-[#141C24]">{selectedProperty.ownerName}</strong> (
-                  {selectedProperty.ownerOccupation})
-                </p>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#4A5562]">
-                    Amenities
-                  </h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {selectedProperty.amenities.map((a) => (
-                      <Badge key={a} variant="accent">
-                        {a}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#4A5562]">
-                    House Rules
-                  </h3>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {selectedProperty.houseRules.length > 0 ? (
-                      selectedProperty.houseRules.map((r) => (
-                        <Badge key={r} variant="neutral">
-                          {r}
-                        </Badge>
-                      ))
-                    ) : (
-                      <span className="text-xs text-[#6E7885]">No strict rules listed</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2 rounded-lg border border-[#E6E1D8] bg-[#FAF8F5] p-3 text-xs text-[#6E7885]">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#1B5E42]" />
-                <span>
-                  {selectedProperty.isDemo
-                    ? "This is a sample demonstration listing, not a verified real-world rental."
-                    : "Community-submitted listing. Always visit in person and verify documents before paying a deposit."}
-                </span>
-              </div>
-
-              <form onSubmit={handleRequestSubmit} className="space-y-3 border-t border-[#E6E1D8] pt-4">
-                <FieldLabel htmlFor="prop-interest">Express interest to host</FieldLabel>
-                {requestError && <ErrorBanner message={requestError} />}
-                {requestSuccess && (
-                  <div className="rounded-lg border border-[#C4DFD1] bg-[#EAF3EE] p-3 text-xs font-medium text-[#1B5E42]">
-                    {requestSuccess}
-                  </div>
-                )}
-                <Textarea
-                  id="prop-interest"
-                  value={interestMessage}
-                  onChange={(e) => setInterestMessage(e.target.value)}
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => toggleSaveProperty(selectedProperty.id)}
-                  >
-                    <Bookmark className="h-4 w-4" />
-                    {savedPropertyIds.includes(selectedProperty.id) ? "Saved" : "Save Home"}
-                  </Button>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setSelectedProperty(null)}
-                    >
-                      Close
-                    </Button>
-                    <Button type="submit">
-                      <Send className="h-4 w-4" />
-                      Connect with Host
-                    </Button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
+      <PropertyDetailModal
+        property={selectedProperty}
+        onClose={() => {
+          setManualSelectedId(null);
+          setDismissedDeepLink(true);
+        }}
+      />
     </div>
   );
 }

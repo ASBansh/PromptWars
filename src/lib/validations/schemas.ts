@@ -47,6 +47,8 @@ export const onboardingSchema = z
       "needs_flat_with_flatmate",
       "find_flat_together",
     ]),
+    isDiscoverable: z.boolean().optional(),
+    showWorkplace: z.boolean().optional(),
     bio: z.string().trim().max(400, "Keep your bio under 400 characters.").optional(),
 
     budgetMinInr: z.number().int().min(2000, "Minimum budget must be at least ₹2,000.").max(200000).nullable().optional(),
@@ -145,4 +147,32 @@ export const assistantQuerySchema = z.object({
     .trim()
     .min(4, "Describe what you are looking for (at least 4 characters).")
     .max(800, "Keep your query under 800 characters."),
+});
+
+export const updatePropertyStatusSchema = z.enum(["active", "paused", "filled"]);
+
+export const messageSchema = z.object({
+  connectionId: z.string().trim().min(1),
+  body: z
+    .string()
+    .trim()
+    .min(1, "Please enter a message.")
+    .max(1000, "Keep each message under 1,000 characters."),
+});
+
+export const reportSchema = z.object({
+  reportedUserId: z.string().trim().optional().nullable(),
+  propertyId: z.string().trim().optional().nullable(),
+  reason: z.enum([
+    "spam_or_broker",
+    "misleading_listing",
+    "harassment",
+    "unsafe_or_underage",
+    "other",
+  ]),
+  details: z
+    .string()
+    .trim()
+    .min(10, "Please describe the issue briefly (at least 10 characters).")
+    .max(600, "Keep report details under 600 characters."),
 });

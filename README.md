@@ -1,6 +1,6 @@
 # Roomie — Flatmate & Shared Accommodation Discovery (India)
 
-Roomie is a compatibility-first PropTech web application built for the Indian shared-living market. It helps adults (18+) find compatible flatmates, discover shared accommodation, and coordinate housing across major Indian cities (Bengaluru, Mumbai, Pune, Delhi NCR, Hyderabad, Kolkata, and Chennai).
+Roomie is a compatibility-first PropTech web application built for the Indian shared-living market. It helps adults (18+) find compatible flatmates, discover shared accommodation, connect, and coordinate housing across major Indian cities (Bengaluru, Mumbai, Pune, Delhi NCR, Hyderabad, Kolkata, and Chennai).
 
 > **Repository Context**: Developed inside the `PromptWars` workspace (`main` branch preserved).
 
@@ -10,22 +10,35 @@ Roomie is a compatibility-first PropTech web application built for the Indian sh
 
 Renting a shared apartment in India typically relies on fragmented social-media posts or unvetted broker listings with little clarity around daily living habits. Roomie pairs transparent INR rental details with a **deterministic lifestyle compatibility engine** across three core user journeys:
 
-1. **I have a flat, need a flatmate** — Publish a room listing with rent, security deposit, furnishing, amenities, and house rules.
-2. **I need a flat with an existing flatmate** — Browse open rooms in occupied apartments and evaluate lifestyle alignment with current residents.
+1. **I have a flat, need a flatmate** — Publish a room listing with rent, security deposit, furnishing, amenities, and house rules, and manage its availability (`active`, `paused`, `filled`).
+2. **I need a flat with an existing flatmate** — Browse open rooms in occupied apartments, evaluate lifestyle alignment with current residents, and send an introduction.
 3. **Let's find a flat together** — Match with compatible prospective flatmates by budget, locality, and daily routine before house-hunting together.
 
 ---
 
-## Main Features
+## Main Features (Phase 1 + Phase 2)
 
-- **Public Landing Experience (`/`)**: Product narrative, three user journeys, transparent compatibility breakdown, featured demo listings, and 18+ trust & safety charter.
-- **Authentication (`/login`, `/signup`)**: Email/password validation via Zod, password visibility toggles, 18+ eligibility confirmation, Supabase Auth integration, and an explicit local **Development / Demo Mode** fallback when credentials are absent.
-- **3-Step Onboarding (`/onboarding`)**: Collects basic profile (18+ confirmation, optional avatar), INR budget & locality preferences, and optional lifestyle habits (cleanliness, sleep schedule, food, social energy, smoking, work/study routine, guest policy).
-- **Personalized Dashboard (`/dashboard`)**: Profile completion meter, top compatibility-ranked flatmates, city-prioritized homes, quick journey cards, recent activity, and city search shortcuts.
-- **Deterministic Compatibility Engine (`src/lib/matching/compatibility.ts`)**: Weighted 0–100 score (`Budget 25%`, `Lifestyle 25%`, `Location 20%`, `Cleanliness & Routine 15%`, `Accommodation 15%`), highlighting shared preferences and potential differences with zero protected attributes.
-- **Flatmate & Property Discovery (`/flatmates`, `/properties`, `/properties/create`)**: Multi-criteria filtering, detail modals, bookmarking, and validated room publishing.
-- **Connections (`/matches`) & Profile (`/profile`)**: Manage incoming, sent, and accepted introductions; edit preferences and manage published listings.
-- **AI Search Assistant (`/assistant`, `/api/assistant`)**: Server-side Google Gemini integration (`@google/genai`) that extracts structured search criteria from natural language and queries only real in-app data, with an automatic deterministic filter fallback when `GEMINI_API_KEY` is unset.
+- **Public Landing Experience (`/`)**: Product narrative, three user journeys, transparent compatibility breakdown, interactive featured demo listings, and 18+ trust & safety charter.
+- **Authentication (`/login`, `/signup`)**: Email/password validation via Zod, password visibility toggles, 18+ eligibility confirmation, Supabase Auth integration + Next.js `proxy.ts` SSR session refresh, and an explicit local **Development / Demo Mode** fallback when credentials are absent.
+- **3-Step Onboarding (`/onboarding`)**: Collects basic profile (18+ confirmation, optional avatar), INR budget & locality preferences, and optional lifestyle habits.
+- **Personalized Dashboard (`/dashboard`)**: Profile completion meter, top compatibility-ranked flatmates, city-prioritized homes with interactive inspection modal, unread message/activity summary, and city search shortcuts.
+- **Deterministic Compatibility Engine (`src/lib/matching/compatibility.ts`)**: Weighted 0–100 score (`Budget 25%`, `Lifestyle 25%`, `Location 20%`, `Cleanliness & Routine 15%`, `Accommodation 15%`), normalizing missing optional fields against a neutral baseline, providing an explanation summary, shared habits, and potential differences with zero protected attributes.
+- **Flatmate & Property Discovery (`/flatmates`, `/properties`, `/properties/create`)**: Multi-criteria filtering (city, locality, INR min/max rent, furnishing, room type, availability date, saved-only filter, and sorting), multi-photo gallery modal, bookmarking, and full listing creation/editing/status management.
+- **Connections (`/matches`) & Messaging (`/messages`)**: Manage incoming (accept/decline), sent (including cancel pending), and accepted connections. Accepted connections unlock direct 1:1 messaging with timestamps, unread tracking, and Supabase Realtime updates when configured (or local Demo Mode persistence otherwise).
+- **Safety, Trust & Privacy Controls**: 18+ eligibility checks, report and block functionality (`ReportBlockModal` backed by `user_reports` and `user_blocks`), profile privacy toggles (`isDiscoverable`, `showWorkplace`), no publicly exposed phone numbers or emails, and truthful Demo/Community labels with zero fake verification badges.
+- **AI Search Assistant (`/assistant`, `/api/assistant`)**: Server-side Google Gemini integration (`@google/genai`) that extracts structured search criteria (city, locality, INR budget range, furnishing, accommodation type, move-in timing, lifestyle keywords) and queries only real in-app data, with an automatic deterministic filter fallback when `GEMINI_API_KEY` is unset.
+
+---
+
+## Live Integrations vs. Demo Mode
+
+| Capability | With Credentials Configured | Without Credentials (Demo Mode) |
+| --- | --- | --- |
+| **Auth & Profiles** | Supabase Auth (`@supabase/ssr` + `src/proxy.ts`) + PostgreSQL `profiles` / `user_preferences` with RLS | Local browser session (`roomie_demo_state_v1` in `localStorage`) clearly labelled `Demo Mode` |
+| **Properties & Photos** | PostgreSQL `properties` / `property_images` + Supabase Storage (`property-images` bucket) | Sample Indian city listings + local architectural SVG illustrations / browser FileReader previews |
+| **Connections & Messaging** | PostgreSQL `connection_requests` + `messages` with RLS & Supabase Realtime channel | Seeded demo connections & conversation history persisted locally in `localStorage` |
+| **Safety (Report & Block)** | PostgreSQL `user_reports` & `user_blocks` with `has_active_block` RLS enforcement | Local browser block-list & report logging in Demo Mode |
+| **AI Search Assistant** | Server-side Gemini structured JSON extraction (`GEMINI_API_KEY`) queried strictly against Supabase records | Deterministic keyword/locality/budget parser queried against local demo/in-app records |
 
 ---
 
@@ -33,7 +46,7 @@ Renting a shared apartment in India typically relies on fragmented social-media 
 
 - **Frontend**: Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide React
 - **Validation & Testing**: Zod, Vitest
-- **Backend & Database**: Next.js Route Handlers, Supabase (`@supabase/supabase-js`, `@supabase/ssr`) with PostgreSQL Row Level Security (RLS)
+- **Backend & Database**: Next.js Route Handlers + `src/proxy.ts`, Supabase (`@supabase/supabase-js`, `@supabase/ssr`) with PostgreSQL Row Level Security (RLS) and Realtime
 - **AI**: Google Gemini API (`@google/genai`, server-side only)
 - **Deployment Target**: Vercel-compatible Next.js architecture
 
@@ -45,19 +58,22 @@ Renting a shared apartment in India typically relies on fragmented social-media 
 PromptWars/
 ├── public/images/properties/   # Local architectural SVG illustrations for demo listings
 ├── src/
-│   ├── app/                    # App Router pages & API routes (/api/assistant, /api/health)
-│   ├── components/             # Reusable UI primitives, layout, navigation, cards, providers
+│   ├── proxy.ts                # Next.js 16 SSR Supabase session cookie refresh
+│   ├── app/                    # App Router pages & API routes (/api/assistant, /api/health, /messages, ...)
+│   ├── components/             # Reusable UI primitives, layout, navigation, modals, safety, providers
 │   ├── config/                 # Design tokens and Indian market constants
 │   ├── lib/
 │   │   ├── ai/                 # Modular Gemini service + deterministic query extractor
 │   │   ├── matching/           # Deterministic compatibility engine + unit tests
 │   │   ├── supabase/           # Browser/server Supabase clients & configuration guards
-│   │   ├── utils/              # Class merging & INR/date formatters
+│   │   ├── utils/              # Class merging & INR/date/timestamp formatters
 │   │   └── validations/        # Zod schemas + unit tests
 │   └── types/                  # Shared TypeScript domain interfaces
-├── supabase/migrations/        # PostgreSQL schema & Row Level Security policies
+├── supabase/migrations/
+│   ├── 0001_initial_schema.sql         # Core tables, storage bucket, and RLS policies
+│   └── 0002_messaging_and_safety.sql   # Messaging, Realtime, user_blocks, user_reports, privacy controls
 ├── .env.example                # Environment variable placeholders
-├── DEVELOPMENT_STATUS.md       # Phase 1 completion & integration checklist
+├── DEVELOPMENT_STATUS.md       # Phase 1 & Phase 2 completion & integration status
 └── package.json
 ```
 
@@ -93,8 +109,9 @@ Variables in `.env.example`:
 ### 3. Supabase setup
 
 1. Create a new project at [supabase.com](https://supabase.com).
-2. Run the SQL migration in `supabase/migrations/0001_initial_schema.sql` via the Supabase SQL Editor (or `supabase db push`).
-   This creates `profiles`, `user_preferences`, `properties`, `property_images`, `connection_requests`, `saved_properties`, indexes, `updated_at` triggers, the `property-images` storage bucket, and Row Level Security policies.
+2. Run the SQL migrations in order via the Supabase SQL Editor (or `supabase db push`):
+   - `supabase/migrations/0001_initial_schema.sql`
+   - `supabase/migrations/0002_messaging_and_safety.sql`
 3. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` to `.env.local`.
 
 ### 4. Gemini API configuration
@@ -127,5 +144,5 @@ npm run start       # Serve production build locally
 
 1. Import the repository into Vercel.
 2. Configure the environment variables from `.env.example` in Vercel Project Settings.
-3. Ensure `supabase/migrations/0001_initial_schema.sql` has been applied to your production Supabase database.
+3. Ensure both `0001_initial_schema.sql` and `0002_messaging_and_safety.sql` have been applied to your production Supabase database.
 4. Deploy with the default Next.js build command (`npm run build`).

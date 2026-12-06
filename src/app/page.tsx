@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -18,13 +18,16 @@ import {
 import { JOURNEY_MODES } from "@/config/constants";
 import { useRoomie } from "@/components/providers/roomie-provider";
 import { PropertyCard } from "@/components/properties/property-card";
+import { PropertyDetailModal } from "@/components/properties/property-detail-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import type { Property } from "@/types";
 
 export default function LandingPage() {
   const { properties, savedPropertyIds, toggleSaveProperty } = useRoomie();
-  const featuredProperties = properties.slice(0, 3);
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
+  const featuredProperties = properties.filter((p) => p.status === "active").slice(0, 3);
 
   return (
     <div className="bg-[#FAF8F5]">
@@ -247,6 +250,7 @@ export default function LandingPage() {
                 property={property}
                 isSaved={savedPropertyIds.includes(property.id)}
                 onToggleSave={toggleSaveProperty}
+                onSelect={setSelectedProperty}
               />
             ))}
           </div>
@@ -330,6 +334,11 @@ export default function LandingPage() {
           </Card>
         </div>
       </section>
+
+      <PropertyDetailModal
+        property={selectedProperty}
+        onClose={() => setSelectedProperty(null)}
+      />
     </div>
   );
 }

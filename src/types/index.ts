@@ -33,6 +33,8 @@ export interface Profile {
   preferredCity: string;
   bio: string;
   journeyMode: JourneyMode;
+  isDiscoverable?: boolean;
+  showWorkplace?: boolean;
   isDemo?: boolean;
   onboardingCompleted: boolean;
   createdAt: string;
@@ -95,6 +97,7 @@ export interface Property {
   isDemo?: boolean;
   status: "active" | "paused" | "filled";
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type ConnectionStatus = "pending" | "accepted" | "rejected";
@@ -142,10 +145,37 @@ export interface CompatibilityResult {
   score: number; // 0 to 100 integer
   confidence: "high" | "medium" | "low";
   disclaimer: string;
+  summary: string;
   dimensions: CompatibilityDimension[];
   sharedPreferences: string[];
   potentialDifferences: string[];
   missingFactors: string[];
+}
+
+export interface DirectMessage {
+  id: string;
+  connectionId: string;
+  senderId: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export type ReportReason =
+  | "spam_or_broker"
+  | "misleading_listing"
+  | "harassment"
+  | "unsafe_or_underage"
+  | "other";
+
+export interface UserReport {
+  id: string;
+  reporterId: string;
+  reportedUserId: string | null;
+  propertyId: string | null;
+  reason: ReportReason;
+  details: string;
+  createdAt: string;
 }
 
 export interface AssistantSearchFilters {

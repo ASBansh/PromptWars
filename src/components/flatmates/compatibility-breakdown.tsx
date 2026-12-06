@@ -29,6 +29,8 @@ export function CompatibilityBreakdown({
         </div>
       </div>
 
+      <p className="text-xs leading-relaxed text-[#4A5562]">{result.summary}</p>
+
       <div className="space-y-2.5">
         {result.dimensions.map((dim) => (
           <div key={dim.key} className="space-y-1">

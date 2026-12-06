@@ -32,9 +32,17 @@ function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+function averageWithMissingBaseline(subScores: number[], totalFields: number): number {
+  if (subScores.length === 0) return NEUTRAL_MISSING_SCORE;
+  const missingCount = Math.max(0, totalFields - subScores.length);
+  const sum =
+    subScores.reduce((acc, v) => acc + v, 0) + missingCount * NEUTRAL_MISSING_SCORE;
+  return clampScore(sum / totalFields);
+}
+
 function getEffectiveRange(prefs: UserPreferences): [number, number] | null {
-  const min = prefs.budgetMinInr;
-  const max = prefs.budgetMaxInr;
+  const min = prefs.budgetMinInr !== null && prefs.budgetMinInr > 0 ? prefs.budgetMinInr : null;
+  const max = prefs.budgetMaxInr !== null && prefs.budgetMaxInr > 0 ? prefs.budgetMaxInr : null;
   if (min !== null && max !== null) return [Math.min(min, max), Math.max(min, max)];
   if (max !== null) return [Math.round(max * 0.7), max];
   if (min !== null) return [min, Math.round(min * 1.35)];
@@ -144,7 +152,9 @@ function scoreLocation(
       };
     }
     shared.push(`Same city: ${a.preferredCity}`);
-    diffs.push(`Different localities in ${a.preferredCity} (${a.preferredLocality} vs ${b.preferredLocality})`);
+    diffs.push(
+      `Different localities in ${a.preferredCity} (${a.preferredLocality} vs ${b.preferredLocality})`
+    );
     return {
       score: 74,
       knownFields: 2,
@@ -278,9 +288,8 @@ function scoreLifestyle(
     };
   }
 
-  const avg = subScores.reduce((acc, v) => acc + v, 0) / subScores.length;
   return {
-    score: clampScore(avg),
+    score: averageWithMissingBaseline(subScores, totalFields),
     knownFields: known,
     totalFields,
     summary: `Evaluated across ${known} of ${totalFields} daily lifestyle habits.`,
@@ -342,9 +351,8 @@ function scoreCleanlinessAndRoutine(
     };
   }
 
-  const avg = subScores.reduce((acc, v) => acc + v, 0) / subScores.length;
   return {
-    score: clampScore(avg),
+    score: averageWithMissingBaseline(subScores, totalFields),
     knownFields: known,
     totalFields,
     summary: `Based on ${known} of ${totalFields} cleanliness & routine markers.`,
@@ -383,10 +391,10 @@ function scoreAccommodation(
   }
 
   if (a.moveInDate && b.moveInDate) {
-    known += 1;
     const dateA = new Date(a.moveInDate).getTime();
     const dateB = new Date(b.moveInDate).getTime();
     if (!Number.isNaN(dateA) && !Number.isNaN(dateB)) {
+      known += 1;
       const diffDays = Math.abs(dateA - dateB) / (1000 * 60 * 60 * 24);
       if (diffDays <= 14) {
         subScores.push(100);
@@ -399,6 +407,8 @@ function scoreAccommodation(
         subScores.push(30);
         diffs.push("Move-in timelines are over 2 months apart");
       }
+    } else {
+      missing.push("Move-in date");
     }
   } else {
     missing.push("Move-in date");
@@ -413,13 +423,37 @@ function scoreAccommodation(
     };
   }
 
-  const avg = subScores.reduce((acc, v) => acc + v, 0) / subScores.length;
   return {
-    score: clampScore(avg),
+    score: averageWithMissingBaseline(subScores, totalFields),
     knownFields: known,
     totalFields,
     summary: `Assessed across ${known} of ${totalFields} housing requirement fields.`,
   };
+}
+
+function buildCompatibilitySummary(
+  score: number,
+  confidence: CompatibilityResult["confidence"],
+  shared: string[],
+  diffs: string[]
+): string {
+  const lead =
+    score >= 80
+      ? "Strong lifestyle and budget alignment"
+      : score >= 60
+        ? "Moderate compatibility with room to align"
+        : "Lower alignment on key housing preferences";
+
+  const sharedPart =
+    shared.length > 0 ? ` — highlights include ${shared.slice(0, 2).join(" and ").toLowerCase()}.` : ".";
+  const diffPart =
+    diffs.length > 0 ? ` Worth discussing: ${diffs[0]}.` : "";
+  const confPart =
+    confidence === "low"
+      ? " Several optional preferences are still missing, so this estimate has low confidence."
+      : "";
+
+  return `${lead}${sharedPart}${diffPart}${confPart}`;
 }
 
 /**
@@ -534,13 +568,18 @@ export function calculateCompatibility(
   const confidence: CompatibilityResult["confidence"] =
     coverage >= 0.75 ? "high" : coverage >= 0.45 ? "medium" : "low";
 
+  const uniqueShared = Array.from(new Set(sharedPreferences));
+  const uniqueDiffs = Array.from(new Set(potentialDifferences));
+  const uniqueMissing = Array.from(new Set(missingFactors));
+
   return {
     score: totalScore,
     confidence,
     disclaimer: COMPATIBILITY_DISCLAIMER,
+    summary: buildCompatibilitySummary(totalScore, confidence, uniqueShared, uniqueDiffs),
     dimensions,
-    sharedPreferences: Array.from(new Set(sharedPreferences)),
-    potentialDifferences: Array.from(new Set(potentialDifferences)),
-    missingFactors: Array.from(new Set(missingFactors)),
+    sharedPreferences: uniqueShared,
+    potentialDifferences: uniqueDiffs,
+    missingFactors: uniqueMissing,
   };
 }

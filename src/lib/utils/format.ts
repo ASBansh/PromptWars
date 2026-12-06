@@ -44,6 +44,17 @@ export function formatDateShort(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatMessageTimestamp(dateStr: string): string {
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function lookupLabel(
   options: readonly { value: string; label: string }[],
   value: string | null | undefined

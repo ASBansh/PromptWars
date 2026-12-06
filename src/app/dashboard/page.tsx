@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
   Building2,
   CheckCircle2,
   Home,
+  MessageSquare,
   MessageSquareHeart,
   Search,
   Sparkles,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { ProtectedGate } from "@/components/layout/protected-gate";
 import { PropertyCard } from "@/components/properties/property-card";
+import { PropertyDetailModal } from "@/components/properties/property-detail-modal";
 import { useRoomie } from "@/components/providers/roomie-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,6 +24,7 @@ import { DemoModeBanner } from "@/components/ui/states";
 import { INDIAN_CITIES, JOURNEY_MODES } from "@/config/constants";
 import { calculateCompatibility } from "@/lib/matching/compatibility";
 import { formatBudgetRange, getInitials } from "@/lib/utils/format";
+import type { Property } from "@/types";
 
 export default function DashboardPage() {
   const {
@@ -30,10 +33,12 @@ export default function DashboardPage() {
     flatmates,
     properties,
     connections,
+    messages,
     savedPropertyIds,
     toggleSaveProperty,
     isDemoMode,
   } = useRoomie();
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
 
   const completionPercent = useMemo(() => {
     if (!profile || !preferences) return 0;
@@ -67,13 +72,25 @@ export default function DashboardPage() {
 
   const recommendedProperties = useMemo(() => {
     const city = preferences?.preferredCity || profile?.preferredCity;
-    const sorted = [...properties].sort((a, b) => {
-      const aMatch = a.city === city ? 1 : 0;
-      const bMatch = b.city === city ? 1 : 0;
-      return bMatch - aMatch;
-    });
+    const sorted = [...properties]
+      .filter((p) => p.status === "active")
+      .sort((a, b) => {
+        const aMatch = a.city === city ? 1 : 0;
+        const bMatch = b.city === city ? 1 : 0;
+        return bMatch - aMatch;
+      });
     return sorted.slice(0, 3);
   }, [properties, preferences, profile]);
+
+  const unreadMessageCount = useMemo(() => {
+    if (!profile) return 0;
+    const acceptedIds = new Set(
+      connections.filter((c) => c.status === "accepted").map((c) => c.id)
+    );
+    return messages.filter(
+      (m) => acceptedIds.has(m.connectionId) && m.senderId !== profile.id && !m.readAt
+    ).length;
+  }, [connections, messages, profile]);
 
   const recentActivity = useMemo(() => {
     const items: Array<{ id: string; text: string; meta: string; href: string }> = [];
@@ -93,11 +110,23 @@ export default function DashboardPage() {
         id: "saved-summary",
         text: `${savedPropertyIds.length} saved home listing(s)`,
         meta: "Review in Explore Homes",
-        href: "/properties",
+        href: "/properties?saved=1",
+      });
+    }
+    const acceptedCount = connections.filter((c) => c.status === "accepted").length;
+    if (acceptedCount > 0) {
+      items.push({
+        id: "messages-summary",
+        text:
+          unreadMessageCount > 0
+            ? `${unreadMessageCount} unread message(s) in ${acceptedCount} active chat(s)`
+            : `${acceptedCount} accepted connection chat(s) open`,
+        meta: "Coordinate visits safely in Messages",
+        href: "/messages",
       });
     }
     return items;
-  }, [connections, profile, savedPropertyIds]);
+  }, [connections, profile, savedPropertyIds, unreadMessageCount]);
 
   return (
     <ProtectedGate
@@ -132,6 +161,12 @@ export default function DashboardPage() {
               </div>
 
               <div className="flex flex-wrap gap-2.5">
+                <Link href="/messages">
+                  <Button variant="secondary" size="sm">
+                    <MessageSquare className="h-4 w-4 text-[#1B5E42]" />
+                    Messages{unreadMessageCount > 0 ? ` (${unreadMessageCount})` : ""}
+                  </Button>
+                </Link>
                 <Link href="/assistant">
                   <Button variant="secondary" size="sm">
                     <Sparkles className="h-4 w-4 text-[#1B5E42]" />
@@ -312,6 +347,7 @@ export default function DashboardPage() {
                 property={property}
                 isSaved={savedPropertyIds.includes(property.id)}
                 onToggleSave={toggleSaveProperty}
+                onSelect={setSelectedProperty}
               />
             ))}
           </div>
@@ -380,6 +416,11 @@ export default function DashboardPage() {
           </Card>
         </div>
       </div>
+
+      <PropertyDetailModal
+        property={selectedProperty}
+        onClose={() => setSelectedProperty(null)}
+      />
     </ProtectedGate>
   );
 }

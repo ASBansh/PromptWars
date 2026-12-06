@@ -77,7 +77,7 @@ export function Footer() {
 
         <div className="mt-10 flex flex-col items-start justify-between gap-3 border-t border-[#E6E1D8] pt-6 text-xs text-[#6E7885] sm:flex-row sm:items-center">
           <p>© {new Date().getFullYear()} Roomie India. All sample listings are explicitly labelled.</p>
-          <p>Bengaluru • Mumbai • Pune • Delhi NCR • Hyderabad • Kolkata</p>
+          <p>Bengaluru • Mumbai • Pune • Delhi NCR • Hyderabad • Kolkata • Chennai</p>
         </div>
       </div>
     </footer>

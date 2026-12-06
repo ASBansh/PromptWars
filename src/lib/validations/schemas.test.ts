@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   createPropertySchema,
+  messageSchema,
   onboardingSchema,
+  reportSchema,
   signupSchema,
 } from "@/lib/validations/schemas";
 
@@ -69,5 +71,28 @@ describe("Roomie validation schemas", () => {
       availableFrom: "2027-01-01",
     });
     expect(res.success).toBe(false);
+  });
+
+  it("validates direct message body and safety reports", () => {
+    expect(messageSchema.safeParse({ connectionId: "conn-1", body: "   " }).success).toBe(false);
+    expect(
+      messageSchema.safeParse({ connectionId: "conn-1", body: "Saturday 11 AM works!" }).success
+    ).toBe(true);
+
+    expect(
+      reportSchema.safeParse({
+        reportedUserId: "user-2",
+        reason: "spam_or_broker",
+        details: "Too short",
+      }).success
+    ).toBe(false);
+
+    expect(
+      reportSchema.safeParse({
+        reportedUserId: "user-2",
+        reason: "spam_or_broker",
+        details: "Account is asking for broker commission fees outside the platform.",
+      }).success
+    ).toBe(true);
   });
 });

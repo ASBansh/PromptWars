@@ -13,6 +13,7 @@ import {
   DEMO_CURRENT_USER_PREFERENCES,
   DEMO_CURRENT_USER_PROFILE,
   DEMO_FLATMATES,
+  DEMO_MESSAGES,
   DEMO_PROPERTIES,
 } from "@/lib/demo-data";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
@@ -20,10 +21,13 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type {
   ConnectionRequest,
   ConnectionStatus,
+  DirectMessage,
   FlatmateCandidate,
   Profile,
   Property,
+  ReportReason,
   UserPreferences,
+  UserReport,
 } from "@/types";
 
 interface DemoStoredState {
@@ -34,6 +38,9 @@ interface DemoStoredState {
   properties: Property[];
   connections: ConnectionRequest[];
   savedPropertyIds: string[];
+  messages: DirectMessage[];
+  blockedUserIds: string[];
+  reports: UserReport[];
 }
 
 const DEMO_STORAGE_KEY = "roomie_demo_state_v1";
@@ -47,8 +54,140 @@ function getInitialDemoState(): DemoStoredState {
     properties: DEMO_PROPERTIES,
     connections: DEMO_CONNECTIONS,
     savedPropertyIds: ["demo-prop-1"],
+    messages: DEMO_MESSAGES,
+    blockedUserIds: [],
+    reports: [],
   };
 }
+
+function createEmptyUserProfile(userId: string, fullName: string): Profile {
+  const now = new Date().toISOString();
+  return {
+    id: userId,
+    fullName,
+    age: null,
+    ageConfirmed18Plus: false,
+    avatarUrl: null,
+    occupation: "",
+    companyOrUniversity: undefined,
+    preferredCity: "Bengaluru",
+    bio: "",
+    journeyMode: "needs_flat_with_flatmate",
+    isDiscoverable: true,
+    showWorkplace: true,
+    isDemo: false,
+    onboardingCompleted: false,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function createEmptyPreferences(userId: string): UserPreferences {
+  return {
+    userId,
+    budgetMinInr: null,
+    budgetMaxInr: null,
+    preferredCity: "Bengaluru",
+    preferredLocality: "",
+    moveInDate: null,
+    accommodationType: null,
+    cleanliness: null,
+    sleepSchedule: null,
+    foodPreference: null,
+    socialLifestyle: null,
+    smokingPreference: null,
+    workRoutine: null,
+    guestPreference: null,
+  };
+}
+
+function mapPropertyRow(row: Record<string, unknown>): Property {
+  const owner = (row.profiles as Record<string, unknown> | null) ?? {};
+  const imgs = Array.isArray(row.property_images) ? row.property_images : [];
+  return {
+    id: String(row.id),
+    ownerId: String(row.owner_id),
+    ownerName: String(owner.full_name ?? "Resident Member"),
+    ownerOccupation: String(owner.occupation ?? "Member"),
+    title: String(row.title),
+    description: String(row.description),
+    city: String(row.city),
+    locality: String(row.locality),
+    monthlyRentInr: Number(row.monthly_rent_inr),
+    securityDepositInr: Number(row.security_deposit_inr ?? 0),
+    availableRooms: Number(row.available_rooms ?? 1),
+    totalBedrooms: Number(row.total_bedrooms ?? 2),
+    currentOccupants: Number(row.current_occupants ?? 1),
+    occupancySummary: String(row.occupancy_summary ?? ""),
+    accommodationType: row.accommodation_type as Property["accommodationType"],
+    furnishing: row.furnishing as Property["furnishing"],
+    amenities: Array.isArray(row.amenities) ? (row.amenities as string[]) : [],
+    houseRules: Array.isArray(row.house_rules) ? (row.house_rules as string[]) : [],
+    availableFrom: String(row.available_from),
+    images: imgs
+      .map((img: Record<string, unknown>, i: number) => ({
+        id: String(img.id ?? i),
+        propertyId: String(row.id),
+        imageUrl: String(img.image_url),
+        caption: img.caption ? String(img.caption) : undefined,
+        sortOrder: Number(img.sort_order ?? i),
+      }))
+      .sort((a, b) => a.sortOrder - b.sortOrder),
+    isDemo: false,
+    status: (row.status as Property["status"]) ?? "active",
+    createdAt: String(row.created_at),
+    updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+  };
+}
+
+function mapProfileRow(row: Record<string, unknown>): Profile {
+  return {
+    id: String(row.id),
+    fullName: String(row.full_name),
+    age: row.age !== null && row.age !== undefined ? Number(row.age) : null,
+    ageConfirmed18Plus: Boolean(row.age_confirmed_18_plus),
+    avatarUrl: row.avatar_url ? String(row.avatar_url) : null,
+    occupation: String(row.occupation ?? ""),
+    companyOrUniversity: row.company_or_university ? String(row.company_or_university) : undefined,
+    preferredCity: String(row.preferred_city ?? "Bengaluru"),
+    bio: String(row.bio ?? ""),
+    journeyMode: row.journey_mode as Profile["journeyMode"],
+    isDiscoverable: row.is_discoverable !== undefined ? Boolean(row.is_discoverable) : true,
+    showWorkplace: row.show_workplace !== undefined ? Boolean(row.show_workplace) : true,
+    isDemo: false,
+    onboardingCompleted: Boolean(row.onboarding_completed),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function mapPreferencesRow(row: Record<string, unknown>): UserPreferences {
+  return {
+    userId: String(row.user_id),
+    budgetMinInr: row.budget_min_inr !== null && row.budget_min_inr !== undefined ? Number(row.budget_min_inr) : null,
+    budgetMaxInr: row.budget_max_inr !== null && row.budget_max_inr !== undefined ? Number(row.budget_max_inr) : null,
+    preferredCity: String(row.preferred_city ?? "Bengaluru"),
+    preferredLocality: String(row.preferred_locality ?? ""),
+    moveInDate: row.move_in_date ? String(row.move_in_date) : null,
+    accommodationType: (row.accommodation_type as UserPreferences["accommodationType"]) ?? null,
+    cleanliness: (row.cleanliness as UserPreferences["cleanliness"]) ?? null,
+    sleepSchedule: (row.sleep_schedule as UserPreferences["sleepSchedule"]) ?? null,
+    foodPreference: (row.food_preference as UserPreferences["foodPreference"]) ?? null,
+    socialLifestyle: (row.social_lifestyle as UserPreferences["socialLifestyle"]) ?? null,
+    smokingPreference: (row.smoking_preference as UserPreferences["smokingPreference"]) ?? null,
+    workRoutine: (row.work_routine as UserPreferences["workRoutine"]) ?? null,
+    guestPreference: (row.guest_preference as UserPreferences["guestPreference"]) ?? null,
+  };
+}
+
+export type PropertyCreateInput = Omit<
+  Property,
+  "id" | "ownerId" | "ownerName" | "ownerOccupation" | "createdAt" | "updatedAt" | "status" | "isDemo"
+>;
+
+export type PropertyUpdateInput = Partial<PropertyCreateInput> & {
+  status?: Property["status"];
+};
 
 export interface RoomieContextValue {
   isLoading: boolean;
@@ -62,6 +201,8 @@ export interface RoomieContextValue {
   properties: Property[];
   connections: ConnectionRequest[];
   savedPropertyIds: string[];
+  messages: DirectMessage[];
+  blockedUserIds: string[];
   error: string | null;
 
   enterDemoMode: (customName?: string, customEmail?: string) => void;
@@ -79,11 +220,13 @@ export interface RoomieContextValue {
   ) => Promise<{ ok: boolean; error?: string }>;
 
   createPropertyListing: (
-    input: Omit<
-      Property,
-      "id" | "ownerId" | "ownerName" | "ownerOccupation" | "createdAt" | "status" | "isDemo"
-    >
+    input: PropertyCreateInput
   ) => Promise<{ ok: boolean; error?: string; property?: Property }>;
+
+  updatePropertyListing: (
+    propertyId: string,
+    patch: PropertyUpdateInput
+  ) => Promise<{ ok: boolean; error?: string }>;
 
   deletePropertyListing: (propertyId: string) => Promise<{ ok: boolean; error?: string }>;
   toggleSaveProperty: (propertyId: string) => Promise<void>;
@@ -103,6 +246,24 @@ export interface RoomieContextValue {
     connectionId: string,
     status: Extract<ConnectionStatus, "accepted" | "rejected">
   ) => Promise<{ ok: boolean; error?: string }>;
+
+  cancelConnectionRequest: (connectionId: string) => Promise<{ ok: boolean; error?: string }>;
+
+  sendMessage: (
+    connectionId: string,
+    body: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+
+  markConversationRead: (connectionId: string) => Promise<void>;
+
+  blockUser: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
+  unblockUser: (targetUserId: string) => Promise<{ ok: boolean; error?: string }>;
+  submitReport: (input: {
+    reportedUserId?: string | null;
+    propertyId?: string | null;
+    reason: ReportReason;
+    details: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
 
   refreshData: () => Promise<void>;
 }
@@ -124,17 +285,25 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
   const [supaFlatmates, setSupaFlatmates] = useState<FlatmateCandidate[]>([]);
   const [supaConnections, setSupaConnections] = useState<ConnectionRequest[]>([]);
   const [supaSavedIds, setSupaSavedIds] = useState<string[]>([]);
+  const [supaMessages, setSupaMessages] = useState<DirectMessage[]>([]);
+  const [supaBlockedIds, setSupaBlockedIds] = useState<string[]>([]);
 
-  const persistDemoState = useCallback((next: DemoStoredState) => {
-    setDemoState(next);
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage quota issues in demo mode
-      }
-    }
-  }, []);
+  const updateDemoState = useCallback(
+    (updater: (prev: DemoStoredState) => DemoStoredState) => {
+      setDemoState((prev) => {
+        const next = updater(prev);
+        if (typeof window !== "undefined") {
+          try {
+            window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(next));
+          } catch {
+            // Ignore localStorage quota issues in demo mode
+          }
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const loadSupabaseData = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -150,49 +319,24 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       setSupaUserId(user?.id ?? null);
       setSupaEmail(user?.email ?? null);
 
-      const { data: propsRows, error: propsErr } = await supabase
-        .from("properties")
-        .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
-        .eq("status", "active")
-        .order("created_at", { ascending: false });
+      const propsQuery = user
+        ? supabase
+            .from("properties")
+            .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
+            .or(`status.eq.active,owner_id.eq.${user.id}`)
+            .order("created_at", { ascending: false })
+        : supabase
+            .from("properties")
+            .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
+            .eq("status", "active")
+            .order("created_at", { ascending: false });
 
+      const { data: propsRows, error: propsErr } = await propsQuery;
       if (propsErr) throw propsErr;
 
-      const mappedProps: Property[] = (propsRows ?? []).map((row: Record<string, unknown>) => {
-        const owner = (row.profiles as Record<string, unknown> | null) ?? {};
-        const imgs = Array.isArray(row.property_images) ? row.property_images : [];
-        return {
-          id: String(row.id),
-          ownerId: String(row.owner_id),
-          ownerName: String(owner.full_name ?? "Resident Member"),
-          ownerOccupation: String(owner.occupation ?? "Member"),
-          title: String(row.title),
-          description: String(row.description),
-          city: String(row.city),
-          locality: String(row.locality),
-          monthlyRentInr: Number(row.monthly_rent_inr),
-          securityDepositInr: Number(row.security_deposit_inr ?? 0),
-          availableRooms: Number(row.available_rooms ?? 1),
-          totalBedrooms: Number(row.total_bedrooms ?? 2),
-          currentOccupants: Number(row.current_occupants ?? 1),
-          occupancySummary: String(row.occupancy_summary ?? ""),
-          accommodationType: row.accommodation_type as Property["accommodationType"],
-          furnishing: row.furnishing as Property["furnishing"],
-          amenities: Array.isArray(row.amenities) ? (row.amenities as string[]) : [],
-          houseRules: Array.isArray(row.house_rules) ? (row.house_rules as string[]) : [],
-          availableFrom: String(row.available_from),
-          images: imgs.map((img: Record<string, unknown>, i: number) => ({
-            id: String(img.id ?? i),
-            propertyId: String(row.id),
-            imageUrl: String(img.image_url),
-            caption: img.caption ? String(img.caption) : undefined,
-            sortOrder: Number(img.sort_order ?? i),
-          })),
-          isDemo: false,
-          status: (row.status as Property["status"]) ?? "active",
-          createdAt: String(row.created_at),
-        };
-      });
+      const mappedProps = (propsRows ?? []).map((row) =>
+        mapPropertyRow(row as Record<string, unknown>)
+      );
       setSupaProperties(mappedProps);
 
       if (user) {
@@ -203,6 +347,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
           { data: discoverPrefs },
           { data: connRows },
           { data: savedRows },
+          { data: blockRows },
         ] = await Promise.all([
           supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
           supabase.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle(),
@@ -210,6 +355,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
             .from("profiles")
             .select("*")
             .eq("is_discoverable", true)
+            .eq("age_confirmed_18_plus", true)
             .eq("onboarding_completed", true)
             .neq("id", user.id),
           supabase.from("user_preferences").select("*"),
@@ -219,161 +365,151 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
             .or(`sender_id.eq.${user.id},receiver_id.eq.${user.id}`)
             .order("created_at", { ascending: false }),
           supabase.from("saved_properties").select("property_id").eq("user_id", user.id),
+          supabase.from("user_blocks").select("blocked_id").eq("blocker_id", user.id),
         ]);
 
-        if (selfProfileRow) {
-          setSupaProfile({
-            id: String(selfProfileRow.id),
-            fullName: String(selfProfileRow.full_name),
-            age: selfProfileRow.age ?? null,
-            ageConfirmed18Plus: Boolean(selfProfileRow.age_confirmed_18_plus),
-            avatarUrl: selfProfileRow.avatar_url ?? null,
-            occupation: String(selfProfileRow.occupation ?? ""),
-            companyOrUniversity: selfProfileRow.company_or_university ?? undefined,
-            preferredCity: String(selfProfileRow.preferred_city ?? "Bengaluru"),
-            bio: String(selfProfileRow.bio ?? ""),
-            journeyMode: selfProfileRow.journey_mode,
-            isDemo: false,
-            onboardingCompleted: Boolean(selfProfileRow.onboarding_completed),
-            createdAt: String(selfProfileRow.created_at),
-            updatedAt: String(selfProfileRow.updated_at),
-          });
-        } else {
-          setSupaProfile({
-            ...DEMO_CURRENT_USER_PROFILE,
-            id: user.id,
-            fullName: String(user.user_metadata?.full_name ?? "New Member"),
-            occupation: "",
-            bio: "",
-            isDemo: false,
-            onboardingCompleted: false,
-          });
-        }
+        const resolvedSelfProfile = selfProfileRow
+          ? mapProfileRow(selfProfileRow as Record<string, unknown>)
+          : createEmptyUserProfile(
+              user.id,
+              String(user.user_metadata?.full_name ?? "New Member")
+            );
+        setSupaProfile(resolvedSelfProfile);
 
-        if (selfPrefsRow) {
-          setSupaPrefs({
-            userId: String(selfPrefsRow.user_id),
-            budgetMinInr: selfPrefsRow.budget_min_inr ?? null,
-            budgetMaxInr: selfPrefsRow.budget_max_inr ?? null,
-            preferredCity: String(selfPrefsRow.preferred_city ?? "Bengaluru"),
-            preferredLocality: String(selfPrefsRow.preferred_locality ?? ""),
-            moveInDate: selfPrefsRow.move_in_date ?? null,
-            accommodationType: selfPrefsRow.accommodation_type ?? null,
-            cleanliness: selfPrefsRow.cleanliness ?? null,
-            sleepSchedule: selfPrefsRow.sleep_schedule ?? null,
-            foodPreference: selfPrefsRow.food_preference ?? null,
-            socialLifestyle: selfPrefsRow.social_lifestyle ?? null,
-            smokingPreference: selfPrefsRow.smoking_preference ?? null,
-            workRoutine: selfPrefsRow.work_routine ?? null,
-            guestPreference: selfPrefsRow.guest_preference ?? null,
-          });
-        } else {
-          setSupaPrefs({
-            userId: user.id,
-            budgetMinInr: null,
-            budgetMaxInr: null,
-            preferredCity: "Bengaluru",
-            preferredLocality: "",
-            moveInDate: null,
-            accommodationType: null,
-            cleanliness: null,
-            sleepSchedule: null,
-            foodPreference: null,
-            socialLifestyle: null,
-            smokingPreference: null,
-            workRoutine: null,
-            guestPreference: null,
-          });
-        }
+        setSupaPrefs(
+          selfPrefsRow
+            ? mapPreferencesRow(selfPrefsRow as Record<string, unknown>)
+            : createEmptyPreferences(user.id)
+        );
 
         const prefsMap = new Map(
           (discoverPrefs ?? []).map((p: Record<string, unknown>) => [String(p.user_id), p])
         );
-        const profileMap = new Map(
-          (discoverProfiles ?? []).map((p: Record<string, unknown>) => [String(p.id), p])
-        );
 
         const mappedFlatmates: FlatmateCandidate[] = [];
         for (const p of (discoverProfiles ?? []) as Record<string, unknown>[]) {
-          const pref = prefsMap.get(String(p.id));
-          if (!pref) continue;
+          const mappedProfile = mapProfileRow(p);
+          const prefRow = prefsMap.get(mappedProfile.id);
+          const mappedPref = prefRow
+            ? mapPreferencesRow(prefRow)
+            : createEmptyPreferences(mappedProfile.id);
           mappedFlatmates.push({
-            profile: {
-              id: String(p.id),
-              fullName: String(p.full_name),
-              age: p.age ? Number(p.age) : null,
-              ageConfirmed18Plus: Boolean(p.age_confirmed_18_plus),
-              avatarUrl: p.avatar_url ? String(p.avatar_url) : null,
-              occupation: String(p.occupation ?? ""),
-              companyOrUniversity: p.company_or_university
-                ? String(p.company_or_university)
-                : undefined,
-              preferredCity: String(p.preferred_city ?? "Bengaluru"),
-              bio: String(p.bio ?? ""),
-              journeyMode: p.journey_mode as Profile["journeyMode"],
-              isDemo: false,
-              onboardingCompleted: Boolean(p.onboarding_completed),
-              createdAt: String(p.created_at),
-              updatedAt: String(p.updated_at),
-            },
-            preferences: {
-              userId: String(pref.user_id),
-              budgetMinInr: pref.budget_min_inr ? Number(pref.budget_min_inr) : null,
-              budgetMaxInr: pref.budget_max_inr ? Number(pref.budget_max_inr) : null,
-              preferredCity: String(pref.preferred_city ?? "Bengaluru"),
-              preferredLocality: String(pref.preferred_locality ?? ""),
-              moveInDate: pref.move_in_date ? String(pref.move_in_date) : null,
-              accommodationType: (pref.accommodation_type as UserPreferences["accommodationType"]) ?? null,
-              cleanliness: (pref.cleanliness as UserPreferences["cleanliness"]) ?? null,
-              sleepSchedule: (pref.sleep_schedule as UserPreferences["sleepSchedule"]) ?? null,
-              foodPreference: (pref.food_preference as UserPreferences["foodPreference"]) ?? null,
-              socialLifestyle: (pref.social_lifestyle as UserPreferences["socialLifestyle"]) ?? null,
-              smokingPreference: (pref.smoking_preference as UserPreferences["smokingPreference"]) ?? null,
-              workRoutine: (pref.work_routine as UserPreferences["workRoutine"]) ?? null,
-              guestPreference: (pref.guest_preference as UserPreferences["guestPreference"]) ?? null,
-            },
+            profile: mappedProfile,
+            preferences: mappedPref,
             lifestyleHighlights: [],
           });
         }
         setSupaFlatmates(mappedFlatmates);
 
-        const mappedConns: ConnectionRequest[] = (connRows ?? []).map(
-          (row: Record<string, unknown>) => {
-            const sender = profileMap.get(String(row.sender_id)) ?? selfProfileRow;
-            const receiver = profileMap.get(String(row.receiver_id)) ?? selfProfileRow;
-            return {
-              id: String(row.id),
-              senderId: String(row.sender_id),
-              receiverId: String(row.receiver_id),
-              senderName: String(sender?.full_name ?? "Member"),
-              senderOccupation: String(sender?.occupation ?? ""),
-              senderCity: String(sender?.preferred_city ?? ""),
-              senderAvatarUrl: sender?.avatar_url ? String(sender.avatar_url) : null,
-              receiverName: String(receiver?.full_name ?? "Member"),
-              receiverOccupation: String(receiver?.occupation ?? ""),
-              receiverCity: String(receiver?.preferred_city ?? ""),
-              receiverAvatarUrl: receiver?.avatar_url ? String(receiver.avatar_url) : null,
-              propertyId: row.property_id ? String(row.property_id) : null,
-              propertyTitle: null,
-              message: String(row.message),
-              compatibilityScore:
-                row.compatibility_score !== null ? Number(row.compatibility_score) : null,
-              status: row.status as ConnectionStatus,
-              createdAt: String(row.created_at),
-              updatedAt: String(row.updated_at),
-            };
-          }
+        // Resolve participant profiles & property titles cleanly for connections
+        const typedConns = (connRows ?? []) as Record<string, unknown>[];
+        const participantIds = Array.from(
+          new Set(
+            typedConns.flatMap((r) => [String(r.sender_id), String(r.receiver_id)])
+          )
         );
+        const connPropertyIds = Array.from(
+          new Set(
+            typedConns
+              .map((r) => (r.property_id ? String(r.property_id) : null))
+              .filter((id): id is string => Boolean(id))
+          )
+        );
+
+        const [{ data: participantRows }, { data: connPropRows }] = await Promise.all([
+          participantIds.length > 0
+            ? supabase.from("profiles").select("*").in("id", participantIds)
+            : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+          connPropertyIds.length > 0
+            ? supabase.from("properties").select("id, title").in("id", connPropertyIds)
+            : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+        ]);
+
+        const participantMap = new Map(
+          (participantRows ?? []).map((p: Record<string, unknown>) => [String(p.id), p])
+        );
+        const connPropMap = new Map(
+          (connPropRows ?? []).map((p: Record<string, unknown>) => [
+            String(p.id),
+            String(p.title),
+          ])
+        );
+
+        const mappedConns: ConnectionRequest[] = typedConns.map((row) => {
+          const senderId = String(row.sender_id);
+          const receiverId = String(row.receiver_id);
+          const sender = participantMap.get(senderId);
+          const receiver = participantMap.get(receiverId);
+          const propId = row.property_id ? String(row.property_id) : null;
+          return {
+            id: String(row.id),
+            senderId,
+            receiverId,
+            senderName: String(sender?.full_name ?? "Roomie Member"),
+            senderOccupation: String(sender?.occupation ?? ""),
+            senderCity: String(sender?.preferred_city ?? ""),
+            senderAvatarUrl: sender?.avatar_url ? String(sender.avatar_url) : null,
+            receiverName: String(receiver?.full_name ?? "Roomie Member"),
+            receiverOccupation: String(receiver?.occupation ?? ""),
+            receiverCity: String(receiver?.preferred_city ?? ""),
+            receiverAvatarUrl: receiver?.avatar_url ? String(receiver.avatar_url) : null,
+            propertyId: propId,
+            propertyTitle: propId ? connPropMap.get(propId) ?? null : null,
+            message: String(row.message),
+            compatibilityScore:
+              row.compatibility_score !== null && row.compatibility_score !== undefined
+                ? Number(row.compatibility_score)
+                : null,
+            status: row.status as ConnectionStatus,
+            createdAt: String(row.created_at),
+            updatedAt: String(row.updated_at),
+          };
+        });
         setSupaConnections(mappedConns);
+
         setSupaSavedIds(
           (savedRows ?? []).map((r: Record<string, unknown>) => String(r.property_id))
         );
+        setSupaBlockedIds(
+          (blockRows ?? []).map((r: Record<string, unknown>) => String(r.blocked_id))
+        );
+
+        // Fetch messages for accepted connections (table may not exist yet if 0002 hasn't been applied)
+        const acceptedIds = mappedConns
+          .filter((c) => c.status === "accepted")
+          .map((c) => c.id);
+        if (acceptedIds.length > 0) {
+          const { data: msgRows, error: msgErr } = await supabase
+            .from("messages")
+            .select("*")
+            .in("connection_id", acceptedIds)
+            .order("created_at", { ascending: true });
+
+          if (!msgErr && msgRows) {
+            setSupaMessages(
+              msgRows.map((m: Record<string, unknown>) => ({
+                id: String(m.id),
+                connectionId: String(m.connection_id),
+                senderId: String(m.sender_id),
+                body: String(m.body),
+                createdAt: String(m.created_at),
+                readAt: m.read_at ? String(m.read_at) : null,
+              }))
+            );
+          } else {
+            setSupaMessages([]);
+          }
+        } else {
+          setSupaMessages([]);
+        }
       } else {
         setSupaProfile(null);
         setSupaPrefs(null);
         setSupaFlatmates([]);
         setSupaConnections([]);
         setSupaSavedIds([]);
+        setSupaMessages([]);
+        setSupaBlockedIds([]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load Supabase data.");
@@ -391,10 +527,16 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
           try {
             const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
             if (raw) {
-              const parsed = JSON.parse(raw) as DemoStoredState;
+              const parsed = JSON.parse(raw) as Partial<DemoStoredState>;
+              const defaults = getInitialDemoState();
               setDemoState({
-                ...getInitialDemoState(),
+                ...defaults,
                 ...parsed,
+                messages: Array.isArray(parsed.messages) ? parsed.messages : defaults.messages,
+                blockedUserIds: Array.isArray(parsed.blockedUserIds)
+                  ? parsed.blockedUserIds
+                  : defaults.blockedUserIds,
+                reports: Array.isArray(parsed.reports) ? parsed.reports : defaults.reports,
               });
             }
           } catch {
@@ -422,21 +564,66 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     };
   }, [supabaseEnabled, loadSupabaseData]);
 
+  // Supabase Realtime subscription for accepted-connection messages
+  useEffect(() => {
+    if (!supabaseEnabled || !supaUserId) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`roomie-messages-${supaUserId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "messages" },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const nextMsg: DirectMessage = {
+            id: String(row.id),
+            connectionId: String(row.connection_id),
+            senderId: String(row.sender_id),
+            body: String(row.body),
+            createdAt: String(row.created_at),
+            readAt: row.read_at ? String(row.read_at) : null,
+          };
+          setSupaMessages((prev) =>
+            prev.some((m) => m.id === nextMsg.id) ? prev : [...prev, nextMsg]
+          );
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "messages" },
+        (payload) => {
+          const row = payload.new as Record<string, unknown>;
+          const id = String(row.id);
+          setSupaMessages((prev) =>
+            prev.map((m) =>
+              m.id === id ? { ...m, readAt: row.read_at ? String(row.read_at) : null } : m
+            )
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [supabaseEnabled, supaUserId]);
+
   const enterDemoMode = useCallback(
     (customName?: string, customEmail?: string) => {
-      const next: DemoStoredState = {
-        ...demoState,
+      updateDemoState((prev) => ({
+        ...prev,
         signedIn: true,
-        email: customEmail?.trim() || demoState.email,
+        email: customEmail?.trim() || prev.email,
         profile: {
-          ...demoState.profile,
-          fullName: customName?.trim() || demoState.profile.fullName,
+          ...prev.profile,
+          fullName: customName?.trim() || prev.profile.fullName,
           isDemo: true,
         },
-      };
-      persistDemoState(next);
+      }));
     },
-    [demoState, persistDemoState]
+    [updateDemoState]
   );
 
   const loginWithSupabase = useCallback(
@@ -491,28 +678,32 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       await loadSupabaseData();
       return;
     }
-    persistDemoState({ ...demoState, signedIn: false });
-  }, [supabaseEnabled, loadSupabaseData, persistDemoState, demoState]);
+    updateDemoState((prev) => ({ ...prev, signedIn: false }));
+  }, [supabaseEnabled, loadSupabaseData, updateDemoState]);
 
   const saveProfileAndPreferences = useCallback(
     async (profilePatch: Partial<Profile>, preferencesPatch: Partial<UserPreferences>) => {
       if (!supabaseEnabled) {
-        const nextProfile: Profile = {
-          ...demoState.profile,
-          ...profilePatch,
-          updatedAt: new Date().toISOString(),
-        };
-        const nextPrefs: UserPreferences = {
-          ...demoState.preferences,
-          ...preferencesPatch,
-          preferredCity:
-            preferencesPatch.preferredCity ?? nextProfile.preferredCity ?? demoState.preferences.preferredCity,
-        };
-        persistDemoState({
-          ...demoState,
-          signedIn: true,
-          profile: nextProfile,
-          preferences: nextPrefs,
+        updateDemoState((prev) => {
+          const nextProfile: Profile = {
+            ...prev.profile,
+            ...profilePatch,
+            updatedAt: new Date().toISOString(),
+          };
+          const nextPrefs: UserPreferences = {
+            ...prev.preferences,
+            ...preferencesPatch,
+            preferredCity:
+              preferencesPatch.preferredCity ??
+              nextProfile.preferredCity ??
+              prev.preferences.preferredCity,
+          };
+          return {
+            ...prev,
+            signedIn: true,
+            profile: nextProfile,
+            preferences: nextPrefs,
+          };
         });
         return { ok: true };
       }
@@ -522,18 +713,20 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: "Please sign in before saving your profile." };
       }
 
+      const baseProfile = supaProfile ?? createEmptyUserProfile(supaUserId, "Member");
       const nextProfile: Profile = {
-        ...(supaProfile ?? DEMO_CURRENT_USER_PROFILE),
+        ...baseProfile,
         ...profilePatch,
         id: supaUserId,
       };
+      const basePrefs = supaPrefs ?? createEmptyPreferences(supaUserId);
       const nextPrefs: UserPreferences = {
-        ...(supaPrefs ?? DEMO_CURRENT_USER_PREFERENCES),
+        ...basePrefs,
         ...preferencesPatch,
         userId: supaUserId,
       };
 
-      const { error: pErr } = await supabase.from("profiles").upsert({
+      const profileRecord: Record<string, unknown> = {
         id: supaUserId,
         full_name: nextProfile.fullName,
         age: nextProfile.age,
@@ -544,8 +737,18 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
         preferred_city: nextProfile.preferredCity,
         bio: nextProfile.bio,
         journey_mode: nextProfile.journeyMode,
+        is_discoverable: nextProfile.isDiscoverable ?? true,
+        show_workplace: nextProfile.showWorkplace ?? true,
         onboarding_completed: nextProfile.onboardingCompleted,
-      });
+      };
+
+      let { error: pErr } = await supabase.from("profiles").upsert(profileRecord);
+      // Graceful compatibility if migration 0002 has not been applied yet on the project
+      if (pErr && pErr.message.includes("show_workplace")) {
+        delete profileRecord.show_workplace;
+        const retry = await supabase.from("profiles").upsert(profileRecord);
+        pErr = retry.error;
+      }
 
       if (pErr) return { ok: false, error: pErr.message };
 
@@ -571,32 +774,31 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       await loadSupabaseData();
       return { ok: true };
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, supaProfile, supaPrefs, loadSupabaseData]
+    [supabaseEnabled, updateDemoState, supaUserId, supaProfile, supaPrefs, loadSupabaseData]
   );
 
   const createPropertyListing = useCallback(
-    async (
-      input: Omit<
-        Property,
-        "id" | "ownerId" | "ownerName" | "ownerOccupation" | "createdAt" | "status" | "isDemo"
-      >
-    ) => {
+    async (input: PropertyCreateInput) => {
       if (!supabaseEnabled) {
-        const created: Property = {
-          ...input,
-          id: `demo-prop-${Date.now()}`,
-          ownerId: demoState.profile.id,
-          ownerName: demoState.profile.fullName,
-          ownerOccupation: demoState.profile.occupation || "Roomie Member",
-          isDemo: true,
-          status: "active",
-          createdAt: new Date().toISOString(),
-        };
-        persistDemoState({
-          ...demoState,
-          properties: [created, ...demoState.properties],
+        let createdProperty: Property | undefined;
+        updateDemoState((prev) => {
+          createdProperty = {
+            ...input,
+            id: `demo-prop-${Date.now()}`,
+            ownerId: prev.profile.id,
+            ownerName: prev.profile.fullName,
+            ownerOccupation: prev.profile.occupation || "Roomie Member",
+            isDemo: true,
+            status: "active",
+            createdAt: new Date().toISOString(),
+          };
+          return {
+            ...prev,
+            signedIn: true,
+            properties: [createdProperty, ...prev.properties],
+          };
         });
-        return { ok: true, property: created };
+        return { ok: true, property: createdProperty };
       }
 
       const supabase = getSupabaseBrowserClient();
@@ -633,7 +835,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (input.images.length > 0) {
-        await supabase.from("property_images").insert(
+        const { error: imgErr } = await supabase.from("property_images").insert(
           input.images.map((img, idx) => ({
             property_id: inserted.id,
             image_url: img.imageUrl,
@@ -641,21 +843,96 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
             sort_order: idx,
           }))
         );
+        if (imgErr) {
+          return { ok: false, error: `Listing saved, but image insert failed: ${imgErr.message}` };
+        }
       }
 
       await loadSupabaseData();
       return { ok: true };
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, loadSupabaseData]
+    [supabaseEnabled, updateDemoState, supaUserId, loadSupabaseData]
+  );
+
+  const updatePropertyListing = useCallback(
+    async (propertyId: string, patch: PropertyUpdateInput) => {
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => ({
+          ...prev,
+          properties: prev.properties.map((p) =>
+            p.id === propertyId
+              ? {
+                  ...p,
+                  ...patch,
+                  images: patch.images ?? p.images,
+                  updatedAt: new Date().toISOString(),
+                }
+              : p
+          ),
+        }));
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Authentication required." };
+      }
+
+      const dbPatch: Record<string, unknown> = {};
+      if (patch.title !== undefined) dbPatch.title = patch.title;
+      if (patch.description !== undefined) dbPatch.description = patch.description;
+      if (patch.city !== undefined) dbPatch.city = patch.city;
+      if (patch.locality !== undefined) dbPatch.locality = patch.locality;
+      if (patch.monthlyRentInr !== undefined) dbPatch.monthly_rent_inr = patch.monthlyRentInr;
+      if (patch.securityDepositInr !== undefined) dbPatch.security_deposit_inr = patch.securityDepositInr;
+      if (patch.availableRooms !== undefined) dbPatch.available_rooms = patch.availableRooms;
+      if (patch.totalBedrooms !== undefined) dbPatch.total_bedrooms = patch.totalBedrooms;
+      if (patch.currentOccupants !== undefined) dbPatch.current_occupants = patch.currentOccupants;
+      if (patch.occupancySummary !== undefined) dbPatch.occupancy_summary = patch.occupancySummary;
+      if (patch.accommodationType !== undefined) dbPatch.accommodation_type = patch.accommodationType;
+      if (patch.furnishing !== undefined) dbPatch.furnishing = patch.furnishing;
+      if (patch.amenities !== undefined) dbPatch.amenities = patch.amenities;
+      if (patch.houseRules !== undefined) dbPatch.house_rules = patch.houseRules;
+      if (patch.availableFrom !== undefined) dbPatch.available_from = patch.availableFrom;
+      if (patch.status !== undefined) dbPatch.status = patch.status;
+
+      if (Object.keys(dbPatch).length > 0) {
+        const { error: updErr } = await supabase
+          .from("properties")
+          .update(dbPatch)
+          .eq("id", propertyId)
+          .eq("owner_id", supaUserId);
+        if (updErr) return { ok: false, error: updErr.message };
+      }
+
+      if (patch.images) {
+        await supabase.from("property_images").delete().eq("property_id", propertyId);
+        if (patch.images.length > 0) {
+          await supabase.from("property_images").insert(
+            patch.images.map((img, idx) => ({
+              property_id: propertyId,
+              image_url: img.imageUrl,
+              caption: img.caption ?? null,
+              sort_order: idx,
+            }))
+          );
+        }
+      }
+
+      await loadSupabaseData();
+      return { ok: true };
+    },
+    [supabaseEnabled, updateDemoState, supaUserId, loadSupabaseData]
   );
 
   const deletePropertyListing = useCallback(
     async (propertyId: string) => {
       if (!supabaseEnabled) {
-        persistDemoState({
-          ...demoState,
-          properties: demoState.properties.filter((p) => p.id !== propertyId),
-        });
+        updateDemoState((prev) => ({
+          ...prev,
+          properties: prev.properties.filter((p) => p.id !== propertyId),
+          savedPropertyIds: prev.savedPropertyIds.filter((id) => id !== propertyId),
+        }));
         return { ok: true };
       }
       const supabase = getSupabaseBrowserClient();
@@ -669,17 +946,21 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       await loadSupabaseData();
       return { ok: true };
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, loadSupabaseData]
+    [supabaseEnabled, updateDemoState, supaUserId, loadSupabaseData]
   );
 
   const toggleSaveProperty = useCallback(
     async (propertyId: string) => {
       if (!supabaseEnabled) {
-        const exists = demoState.savedPropertyIds.includes(propertyId);
-        const nextIds = exists
-          ? demoState.savedPropertyIds.filter((id) => id !== propertyId)
-          : [...demoState.savedPropertyIds, propertyId];
-        persistDemoState({ ...demoState, savedPropertyIds: nextIds });
+        updateDemoState((prev) => {
+          const exists = prev.savedPropertyIds.includes(propertyId);
+          return {
+            ...prev,
+            savedPropertyIds: exists
+              ? prev.savedPropertyIds.filter((id) => id !== propertyId)
+              : [...prev.savedPropertyIds, propertyId],
+          };
+        });
         return;
       }
 
@@ -699,7 +980,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       }
       await loadSupabaseData();
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, supaSavedIds, loadSupabaseData]
+    [supabaseEnabled, updateDemoState, supaUserId, supaSavedIds, loadSupabaseData]
   );
 
   const sendConnectionRequest = useCallback(
@@ -713,30 +994,56 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       message: string;
       compatibilityScore: number | null;
     }) => {
-      if (!supabaseEnabled) {
-        const newConn: ConnectionRequest = {
-          id: `demo-conn-${Date.now()}`,
-          senderId: demoState.profile.id,
-          receiverId: input.receiverId,
-          senderName: demoState.profile.fullName,
-          senderOccupation: demoState.profile.occupation,
-          senderCity: demoState.profile.preferredCity,
-          senderAvatarUrl: demoState.profile.avatarUrl,
-          receiverName: input.receiverName,
-          receiverOccupation: input.receiverOccupation,
-          receiverCity: input.receiverCity,
-          receiverAvatarUrl: null,
-          propertyId: input.propertyId ?? null,
-          propertyTitle: input.propertyTitle ?? null,
-          message: input.message,
-          compatibilityScore: input.compatibilityScore,
-          status: "pending",
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+      const currentId = supabaseEnabled ? supaUserId : demoState.profile.id;
+      if (currentId && input.receiverId === currentId) {
+        return { ok: false, error: "You cannot send a connection request to yourself." };
+      }
+
+      const existingList = supabaseEnabled ? supaConnections : demoState.connections;
+      const duplicate = existingList.find(
+        (c) =>
+          c.status !== "rejected" &&
+          ((c.senderId === currentId && c.receiverId === input.receiverId) ||
+            (c.receiverId === currentId && c.senderId === input.receiverId)) &&
+          (input.propertyId ? c.propertyId === input.propertyId : true)
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error:
+            duplicate.status === "accepted"
+              ? "You are already connected with this member. Open Messages to chat."
+              : "A pending connection request already exists with this member.",
         };
-        persistDemoState({
-          ...demoState,
-          connections: [newConn, ...demoState.connections],
+      }
+
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => {
+          const newConn: ConnectionRequest = {
+            id: `demo-conn-${Date.now()}`,
+            senderId: prev.profile.id,
+            receiverId: input.receiverId,
+            senderName: prev.profile.fullName,
+            senderOccupation: prev.profile.occupation,
+            senderCity: prev.profile.preferredCity,
+            senderAvatarUrl: prev.profile.avatarUrl,
+            receiverName: input.receiverName,
+            receiverOccupation: input.receiverOccupation,
+            receiverCity: input.receiverCity,
+            receiverAvatarUrl: null,
+            propertyId: input.propertyId ?? null,
+            propertyTitle: input.propertyTitle ?? null,
+            message: input.message,
+            compatibilityScore: input.compatibilityScore,
+            status: "pending",
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          return {
+            ...prev,
+            signedIn: true,
+            connections: [newConn, ...prev.connections],
+          };
         });
         return { ok: true };
       }
@@ -757,18 +1064,26 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       await loadSupabaseData();
       return { ok: true };
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, loadSupabaseData]
+    [
+      supabaseEnabled,
+      supaUserId,
+      supaConnections,
+      demoState.profile.id,
+      demoState.connections,
+      updateDemoState,
+      loadSupabaseData,
+    ]
   );
 
   const respondToConnection = useCallback(
     async (connectionId: string, status: Extract<ConnectionStatus, "accepted" | "rejected">) => {
       if (!supabaseEnabled) {
-        persistDemoState({
-          ...demoState,
-          connections: demoState.connections.map((c) =>
+        updateDemoState((prev) => ({
+          ...prev,
+          connections: prev.connections.map((c) =>
             c.id === connectionId ? { ...c, status, updatedAt: new Date().toISOString() } : c
           ),
-        });
+        }));
         return { ok: true };
       }
 
@@ -786,11 +1101,271 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       await loadSupabaseData();
       return { ok: true };
     },
-    [supabaseEnabled, demoState, persistDemoState, supaUserId, loadSupabaseData]
+    [supabaseEnabled, updateDemoState, supaUserId, loadSupabaseData]
+  );
+
+  const cancelConnectionRequest = useCallback(
+    async (connectionId: string) => {
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => ({
+          ...prev,
+          connections: prev.connections.filter(
+            (c) => !(c.id === connectionId && c.senderId === prev.profile.id && c.status === "pending")
+          ),
+        }));
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Authentication required." };
+      }
+      const { error: delErr } = await supabase
+        .from("connection_requests")
+        .delete()
+        .eq("id", connectionId)
+        .eq("sender_id", supaUserId)
+        .eq("status", "pending");
+
+      if (delErr) return { ok: false, error: delErr.message };
+      await loadSupabaseData();
+      return { ok: true };
+    },
+    [supabaseEnabled, updateDemoState, supaUserId, loadSupabaseData]
+  );
+
+  const sendMessage = useCallback(
+    async (connectionId: string, body: string) => {
+      const trimmed = body.trim();
+      if (!trimmed) {
+        return { ok: false, error: "Please enter a message." };
+      }
+
+      const activeConnections = supabaseEnabled ? supaConnections : demoState.connections;
+      const targetConn = activeConnections.find((c) => c.id === connectionId);
+      if (!targetConn || targetConn.status !== "accepted") {
+        return { ok: false, error: "Messaging is only available for accepted connections." };
+      }
+
+      const currentId = supabaseEnabled ? supaUserId : demoState.profile.id;
+      if (!currentId) return { ok: false, error: "Authentication required." };
+
+      const peerId =
+        targetConn.senderId === currentId ? targetConn.receiverId : targetConn.senderId;
+      const activeBlocks = supabaseEnabled ? supaBlockedIds : demoState.blockedUserIds;
+      if (activeBlocks.includes(peerId)) {
+        return { ok: false, error: "Unblock this member before sending messages." };
+      }
+
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => {
+          const msg: DirectMessage = {
+            id: `demo-msg-${Date.now()}`,
+            connectionId,
+            senderId: prev.profile.id,
+            body: trimmed,
+            createdAt: new Date().toISOString(),
+            readAt: null,
+          };
+          return {
+            ...prev,
+            messages: [...prev.messages, msg],
+          };
+        });
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Sign in to send messages." };
+      }
+
+      const { data: inserted, error: msgErr } = await supabase
+        .from("messages")
+        .insert({
+          connection_id: connectionId,
+          sender_id: supaUserId,
+          body: trimmed,
+        })
+        .select("*")
+        .single();
+
+      if (msgErr) return { ok: false, error: msgErr.message };
+      if (inserted) {
+        const nextMsg: DirectMessage = {
+          id: String(inserted.id),
+          connectionId: String(inserted.connection_id),
+          senderId: String(inserted.sender_id),
+          body: String(inserted.body),
+          createdAt: String(inserted.created_at),
+          readAt: inserted.read_at ? String(inserted.read_at) : null,
+        };
+        setSupaMessages((prev) =>
+          prev.some((m) => m.id === nextMsg.id) ? prev : [...prev, nextMsg]
+        );
+      }
+      return { ok: true };
+    },
+    [
+      supabaseEnabled,
+      supaConnections,
+      supaUserId,
+      supaBlockedIds,
+      demoState.connections,
+      demoState.profile.id,
+      demoState.blockedUserIds,
+      updateDemoState,
+    ]
+  );
+
+  const markConversationRead = useCallback(
+    async (connectionId: string) => {
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => {
+          const now = new Date().toISOString();
+          let changed = false;
+          const nextMessages = prev.messages.map((m) => {
+            if (m.connectionId === connectionId && m.senderId !== prev.profile.id && !m.readAt) {
+              changed = true;
+              return { ...m, readAt: now };
+            }
+            return m;
+          });
+          return changed ? { ...prev, messages: nextMessages } : prev;
+        });
+        return;
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) return;
+      const now = new Date().toISOString();
+      await supabase
+        .from("messages")
+        .update({ read_at: now })
+        .eq("connection_id", connectionId)
+        .neq("sender_id", supaUserId)
+        .is("read_at", null);
+
+      setSupaMessages((prev) =>
+        prev.map((m) =>
+          m.connectionId === connectionId && m.senderId !== supaUserId && !m.readAt
+            ? { ...m, readAt: now }
+            : m
+        )
+      );
+    },
+    [supabaseEnabled, supaUserId, updateDemoState]
+  );
+
+  const blockUser = useCallback(
+    async (targetUserId: string) => {
+      if (!supabaseEnabled) {
+        if (targetUserId === demoState.profile.id) {
+          return { ok: false, error: "You cannot block yourself." };
+        }
+        updateDemoState((prev) => ({
+          ...prev,
+          blockedUserIds: prev.blockedUserIds.includes(targetUserId)
+            ? prev.blockedUserIds
+            : [...prev.blockedUserIds, targetUserId],
+        }));
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Sign in to block a user." };
+      }
+      if (targetUserId === supaUserId) {
+        return { ok: false, error: "You cannot block yourself." };
+      }
+      const { error: blkErr } = await supabase.from("user_blocks").insert({
+        blocker_id: supaUserId,
+        blocked_id: targetUserId,
+      });
+      if (blkErr) return { ok: false, error: blkErr.message };
+      await loadSupabaseData();
+      return { ok: true };
+    },
+    [supabaseEnabled, demoState.profile.id, supaUserId, updateDemoState, loadSupabaseData]
+  );
+
+  const unblockUser = useCallback(
+    async (targetUserId: string) => {
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => ({
+          ...prev,
+          blockedUserIds: prev.blockedUserIds.filter((id) => id !== targetUserId),
+        }));
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Authentication required." };
+      }
+      const { error: unblkErr } = await supabase
+        .from("user_blocks")
+        .delete()
+        .eq("blocker_id", supaUserId)
+        .eq("blocked_id", targetUserId);
+      if (unblkErr) return { ok: false, error: unblkErr.message };
+      await loadSupabaseData();
+      return { ok: true };
+    },
+    [supabaseEnabled, supaUserId, updateDemoState, loadSupabaseData]
+  );
+
+  const submitReport = useCallback(
+    async (input: {
+      reportedUserId?: string | null;
+      propertyId?: string | null;
+      reason: ReportReason;
+      details: string;
+    }) => {
+      if (!supabaseEnabled) {
+        updateDemoState((prev) => ({
+          ...prev,
+          reports: [
+            {
+              id: `demo-rep-${Date.now()}`,
+              reporterId: prev.profile.id,
+              reportedUserId: input.reportedUserId ?? null,
+              propertyId: input.propertyId ?? null,
+              reason: input.reason,
+              details: input.details,
+              createdAt: new Date().toISOString(),
+            },
+            ...prev.reports,
+          ],
+        }));
+        return { ok: true };
+      }
+
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase || !supaUserId) {
+        return { ok: false, error: "Sign in to submit a safety report." };
+      }
+      const { error: repErr } = await supabase.from("user_reports").insert({
+        reporter_id: supaUserId,
+        reported_user_id: input.reportedUserId ?? null,
+        property_id: input.propertyId ?? null,
+        reason: input.reason,
+        details: input.details,
+      });
+      if (repErr) return { ok: false, error: repErr.message };
+      return { ok: true };
+    },
+    [supabaseEnabled, supaUserId, updateDemoState]
   );
 
   const value = useMemo<RoomieContextValue>(() => {
     const isDemoMode = !supabaseEnabled;
+    const activeBlocked = supabaseEnabled ? supaBlockedIds : demoState.blockedUserIds;
+    const rawFlatmates = supabaseEnabled ? supaFlatmates : DEMO_FLATMATES;
+    const rawProperties = supabaseEnabled ? supaProperties : demoState.properties;
+    const selfId = supabaseEnabled ? supaUserId : demoState.profile.id;
+
     return {
       isLoading,
       isSupabaseEnabled: supabaseEnabled,
@@ -799,10 +1374,14 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       userEmail: supabaseEnabled ? supaEmail : demoState.signedIn ? demoState.email : null,
       profile: supabaseEnabled ? supaProfile : demoState.profile,
       preferences: supabaseEnabled ? supaPrefs : demoState.preferences,
-      flatmates: supabaseEnabled ? supaFlatmates : DEMO_FLATMATES,
-      properties: supabaseEnabled ? supaProperties : demoState.properties,
+      flatmates: rawFlatmates.filter((f) => !activeBlocked.includes(f.profile.id)),
+      properties: rawProperties.filter(
+        (p) => p.ownerId === selfId || !activeBlocked.includes(p.ownerId)
+      ),
       connections: supabaseEnabled ? supaConnections : demoState.connections,
       savedPropertyIds: supabaseEnabled ? supaSavedIds : demoState.savedPropertyIds,
+      messages: supabaseEnabled ? supaMessages : demoState.messages,
+      blockedUserIds: activeBlocked,
       error,
       enterDemoMode,
       loginWithSupabase,
@@ -810,10 +1389,17 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       logout,
       saveProfileAndPreferences,
       createPropertyListing,
+      updatePropertyListing,
       deletePropertyListing,
       toggleSaveProperty,
       sendConnectionRequest,
       respondToConnection,
+      cancelConnectionRequest,
+      sendMessage,
+      markConversationRead,
+      blockUser,
+      unblockUser,
+      submitReport,
       refreshData: loadSupabaseData,
     };
   }, [
@@ -827,6 +1413,8 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     supaProperties,
     supaConnections,
     supaSavedIds,
+    supaMessages,
+    supaBlockedIds,
     demoState,
     error,
     enterDemoMode,
@@ -835,10 +1423,17 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     logout,
     saveProfileAndPreferences,
     createPropertyListing,
+    updatePropertyListing,
     deletePropertyListing,
     toggleSaveProperty,
     sendConnectionRequest,
     respondToConnection,
+    cancelConnectionRequest,
+    sendMessage,
+    markConversationRead,
+    blockUser,
+    unblockUser,
+    submitReport,
     loadSupabaseData,
   ]);
 

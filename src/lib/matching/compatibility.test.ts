@@ -107,5 +107,48 @@ describe("calculateCompatibility", () => {
     const result = calculateCompatibility(basePrefs, { ...basePrefs, userId: "user-b" });
     const totalWeight = result.dimensions.reduce((sum, d) => sum + d.weight, 0);
     expect(totalWeight).toBeCloseTo(1.0, 5);
+    expect(result.summary.length).toBeGreaterThan(15);
+  });
+
+  it("prevents sparse profiles with 1 matching lifestyle field from outscoring well-matched complete profiles", () => {
+    const oneFieldOnly: UserPreferences = {
+      ...basePrefs,
+      userId: "user-one-field",
+      cleanliness: null,
+      sleepSchedule: null,
+      foodPreference: null,
+      socialLifestyle: null,
+      guestPreference: null,
+      workRoutine: null,
+      smokingPreference: "non_smoker",
+    };
+
+    const fourOfFiveMatch: UserPreferences = {
+      ...basePrefs,
+      userId: "user-complete",
+      guestPreference: "rarely", // 1 minor difference out of 5 lifestyle fields
+    };
+
+    const sparseRes = calculateCompatibility(basePrefs, oneFieldOnly);
+    const completeRes = calculateCompatibility(basePrefs, fourOfFiveMatch);
+
+    expect(completeRes.score).toBeGreaterThan(sparseRes.score);
+    expect(sparseRes.confidence).toBe("medium");
+    expect(completeRes.confidence).toBe("high");
+  });
+
+  it("is symmetric across preference order for final score", () => {
+    const other: UserPreferences = {
+      ...basePrefs,
+      userId: "user-other",
+      budgetMinInr: 14000,
+      budgetMaxInr: 22000,
+      preferredLocality: "Koramangala",
+      foodPreference: "flexible",
+    };
+
+    const ab = calculateCompatibility(basePrefs, other);
+    const ba = calculateCompatibility(other, basePrefs);
+    expect(ab.score).toBe(ba.score);
   });
 });

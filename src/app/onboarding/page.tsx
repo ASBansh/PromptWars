@@ -150,9 +150,16 @@ function OnboardingForm({
         setError("You must confirm you are 18 years or older to continue.");
         return;
       }
-      if (age.trim() && Number(age) < 18) {
-        setError("Roomie is strictly for adults aged 18 and above.");
-        return;
+      if (age.trim()) {
+        const parsedAge = Number(age);
+        if (Number.isNaN(parsedAge) || parsedAge < 18) {
+          setError("Roomie is strictly for adults aged 18 and above.");
+          return;
+        }
+        if (parsedAge > 99) {
+          setError("Please enter a valid age under 100.");
+          return;
+        }
       }
       if (occupation.trim().length < 2) {
         setError("Please enter your occupation or field of study.");
@@ -165,6 +172,14 @@ function OnboardingForm({
     if (step === 2) {
       const min = budgetMinInr ? Number(budgetMinInr) : null;
       const max = budgetMaxInr ? Number(budgetMaxInr) : null;
+      if (min !== null && (min < 2000 || min > 200000)) {
+        setError("Minimum budget should be between ₹2,000 and ₹2,00,000.");
+        return;
+      }
+      if (max !== null && (max < 3000 || max > 250000)) {
+        setError("Maximum budget should be between ₹3,000 and ₹2,50,000.");
+        return;
+      }
       if (min && max && min > max) {
         setError("Minimum budget cannot exceed maximum budget.");
         return;

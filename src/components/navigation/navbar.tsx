@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   MessageSquareHeart,
   Plus,
   Sparkles,
@@ -46,16 +47,26 @@ const NAV_ITEMS = [
   { href: "/assistant", label: "AI Assistant", icon: Sparkles },
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/matches", label: "Connections", icon: MessageSquareHeart },
+  { href: "/messages", label: "Messages", icon: MessageSquare },
 ];
 
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { isAuthenticated, isDemoMode, profile, connections, logout } = useRoomie();
+  const { isAuthenticated, isDemoMode, profile, connections, messages, logout } = useRoomie();
 
   const pendingIncomingCount = isAuthenticated && profile
     ? connections.filter((c) => c.receiverId === profile.id && c.status === "pending").length
+    : 0;
+
+  const acceptedIds = new Set(
+    connections.filter((c) => c.status === "accepted").map((c) => c.id)
+  );
+  const unreadMessagesCount = isAuthenticated && profile
+    ? messages.filter(
+        (m) => acceptedIds.has(m.connectionId) && m.senderId !== profile.id && !m.readAt
+      ).length
     : 0;
 
   const handleLogout = async () => {
@@ -98,6 +109,11 @@ export function Navbar() {
                 {item.href === "/matches" && pendingIncomingCount > 0 && (
                   <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1B5E42] px-1 text-[10px] font-semibold text-white">
                     {pendingIncomingCount}
+                  </span>
+                )}
+                {item.href === "/messages" && unreadMessagesCount > 0 && (
+                  <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1B5E42] px-1 text-[10px] font-semibold text-white">
+                    {unreadMessagesCount}
                   </span>
                 )}
               </Link>
@@ -168,7 +184,9 @@ export function Navbar() {
           <div className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href;
+              const active =
+                pathname === item.href ||
+                (item.href !== "/" && pathname.startsWith(item.href + "/"));
               return (
                 <Link
                   key={item.href}
@@ -187,6 +205,9 @@ export function Navbar() {
                   </span>
                   {item.href === "/matches" && pendingIncomingCount > 0 && (
                     <Badge variant="accent">{pendingIncomingCount} new</Badge>
+                  )}
+                  {item.href === "/messages" && unreadMessagesCount > 0 && (
+                    <Badge variant="accent">{unreadMessagesCount} unread</Badge>
                   )}
                 </Link>
               );

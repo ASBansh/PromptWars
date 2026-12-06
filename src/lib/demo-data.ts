@@ -1,5 +1,6 @@
 import type {
   ConnectionRequest,
+  DirectMessage,
   FlatmateCandidate,
   Profile,
   Property,
@@ -17,6 +18,8 @@ export const DEMO_CURRENT_USER_PROFILE: Profile = {
   preferredCity: "Bengaluru",
   bio: "Moved to Bengaluru for work. Tidy shared spaces, enjoy weekend filter coffee, quiet weekday evenings.",
   journeyMode: "needs_flat_with_flatmate",
+  isDiscoverable: true,
+  showWorkplace: true,
   isDemo: true,
   onboardingCompleted: true,
   createdAt: "2026-11-10T09:00:00.000Z",
@@ -568,5 +571,32 @@ export const DEMO_CONNECTIONS: ConnectionRequest[] = [
     status: "accepted",
     createdAt: "2026-12-02T14:20:00.000Z",
     updatedAt: "2026-12-03T09:15:00.000Z",
+  },
+];
+
+export const DEMO_MESSAGES: DirectMessage[] = [
+  {
+    id: "demo-msg-1",
+    connectionId: "demo-conn-2",
+    senderId: "demo-user-self",
+    body: "Hi Rohan! Thanks for accepting. Is the Indiranagar 2BHK room still available from Jan 1?",
+    createdAt: "2026-12-03T09:20:00.000Z",
+    readAt: "2026-12-03T09:25:00.000Z",
+  },
+  {
+    id: "demo-msg-2",
+    connectionId: "demo-conn-2",
+    senderId: "demo-fm-1",
+    body: "Hey Aarav! Yes, it is available from Jan 1. Happy to schedule an in-person flat visit this weekend so you can see the room and meet.",
+    createdAt: "2026-12-03T09:28:00.000Z",
+    readAt: "2026-12-03T09:30:00.000Z",
+  },
+  {
+    id: "demo-msg-3",
+    connectionId: "demo-conn-2",
+    senderId: "demo-user-self",
+    body: "Saturday morning around 11 AM works well for me. We can coordinate the visit timing right here before sharing any personal numbers.",
+    createdAt: "2026-12-03T09:34:00.000Z",
+    readAt: null,
   },
 ];

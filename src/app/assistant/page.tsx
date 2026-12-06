@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CheckCircle2, Info, Loader2, Send, Sparkles } from "lucide-react";
 import { PropertyCard } from "@/components/properties/property-card";
+import { PropertyDetailModal } from "@/components/properties/property-detail-modal";
 import { useRoomie } from "@/components/providers/roomie-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { DemoModeBanner, EmptyState, ErrorBanner } from "@/components/ui/states";
 import { formatBudgetRange, formatFurnishing, formatInr, getInitials } from "@/lib/utils/format";
-import type { AssistantRecommendationResponse } from "@/types";
+import type { AssistantRecommendationResponse, Property } from "@/types";
 
 const EXAMPLE_QUERIES = [
   "I'm a student moving to Kolkata. My monthly budget is ₹8,000. I prefer a quiet, furnished room and would like to move next month.",
@@ -33,6 +34,7 @@ export default function AssistantPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AssistantRecommendationResponse | null>(null);
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
 
   const runSearch = async (queryText: string) => {
     const trimmed = queryText.trim();
@@ -228,6 +230,7 @@ export default function AssistantPage() {
                     property={property}
                     isSaved={savedPropertyIds.includes(property.id)}
                     onToggleSave={toggleSaveProperty}
+                    onSelect={setSelectedProperty}
                     matchReasons={matchReasons}
                   />
                 ))}
@@ -308,6 +311,11 @@ export default function AssistantPage() {
           </section>
         </div>
       )}
+
+      <PropertyDetailModal
+        property={selectedProperty}
+        onClose={() => setSelectedProperty(null)}
+      />
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Loader2, Trash2 } from "lucide-react";
+import { CheckCircle2, Edit3, Loader2, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { ProtectedGate } from "@/components/layout/protected-gate";
 import { useRoomie } from "@/components/providers/roomie-provider";
 import { Badge } from "@/components/ui/badge";
@@ -22,6 +22,7 @@ import {
   SOCIAL_LIFESTYLE_OPTIONS,
   WORK_ROUTINE_OPTIONS,
 } from "@/config/constants";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { formatInr, getInitials } from "@/lib/utils/format";
 import { onboardingSchema } from "@/lib/validations/schemas";
 import type {
@@ -42,16 +43,19 @@ export default function ProfilePage() {
     preferences,
     properties,
     connections,
+    blockedUserIds,
     userEmail,
     isDemoMode,
+    isSupabaseEnabled,
     saveProfileAndPreferences,
     deletePropertyListing,
+    unblockUser,
   } = useRoomie();
 
   return (
     <ProtectedGate
       title="Sign in to view and edit your profile"
-      description="Manage your personal information, lifestyle preferences, listings, and accepted connections."
+      description="Manage your personal information, lifestyle preferences, privacy controls, listings, and accepted connections."
     >
       <ProfileContent
         key={`${profile?.id ?? "anon"}-${profile?.updatedAt ?? ""}`}
@@ -59,10 +63,13 @@ export default function ProfilePage() {
         preferences={preferences}
         properties={properties}
         connections={connections}
+        blockedUserIds={blockedUserIds}
         userEmail={userEmail}
         isDemoMode={isDemoMode}
+        isSupabaseEnabled={isSupabaseEnabled}
         saveProfileAndPreferences={saveProfileAndPreferences}
         deletePropertyListing={deletePropertyListing}
+        unblockUser={unblockUser}
       />
     </ProtectedGate>
   );
@@ -73,28 +80,37 @@ function ProfileContent({
   preferences,
   properties,
   connections,
+  blockedUserIds,
   userEmail,
   isDemoMode,
+  isSupabaseEnabled,
   saveProfileAndPreferences,
   deletePropertyListing,
+  unblockUser,
 }: {
   profile: ReturnType<typeof useRoomie>["profile"];
   preferences: ReturnType<typeof useRoomie>["preferences"];
   properties: ReturnType<typeof useRoomie>["properties"];
   connections: ReturnType<typeof useRoomie>["connections"];
+  blockedUserIds: string[];
   userEmail: string | null;
   isDemoMode: boolean;
+  isSupabaseEnabled: boolean;
   saveProfileAndPreferences: ReturnType<typeof useRoomie>["saveProfileAndPreferences"];
   deletePropertyListing: ReturnType<typeof useRoomie>["deletePropertyListing"];
+  unblockUser: ReturnType<typeof useRoomie>["unblockUser"];
 }) {
   const [fullName, setFullName] = useState(profile?.fullName || "");
   const [age, setAge] = useState(profile?.age ? String(profile.age) : "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(profile?.avatarUrl ?? null);
   const [occupation, setOccupation] = useState(profile?.occupation || "");
   const [companyOrUniversity, setCompanyOrUniversity] = useState(profile?.companyOrUniversity || "");
   const [preferredCity, setPreferredCity] = useState(profile?.preferredCity || "Bengaluru");
   const [journeyMode, setJourneyMode] = useState<JourneyMode>(
     profile?.journeyMode || "needs_flat_with_flatmate"
   );
+  const [isDiscoverable, setIsDiscoverable] = useState(profile?.isDiscoverable ?? true);
+  const [showWorkplace, setShowWorkplace] = useState(profile?.showWorkplace ?? true);
   const [bio, setBio] = useState(profile?.bio || "");
 
   const [budgetMinInr, setBudgetMinInr] = useState(
@@ -138,6 +154,42 @@ function ProfileContent({
   const myListings = properties.filter((p) => profile && p.ownerId === profile.id);
   const acceptedConnections = connections.filter((c) => c.status === "accepted");
 
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    if (!file.type.startsWith("image/")) {
+      setError("Please select an image file (JPG, PNG, or WebP).");
+      return;
+    }
+    if (file.size > 1_500_000) {
+      setError("Please choose an avatar image smaller than 1.5 MB.");
+      return;
+    }
+
+    if (isSupabaseEnabled && profile?.id) {
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+        const path = `${profile.id}/avatar-${Date.now()}-${safeName}`;
+        const { error: upErr } = await supabase.storage.from("property-images").upload(path, file);
+        if (upErr) {
+          setError(`Avatar upload failed: ${upErr.message}`);
+          return;
+        }
+        const { data } = supabase.storage.from("property-images").getPublicUrl(path);
+        setAvatarUrl(data.publicUrl);
+        return;
+      }
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") setAvatarUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -147,11 +199,13 @@ function ProfileContent({
       fullName: fullName.trim(),
       age: age.trim() ? Number(age) : null,
       ageConfirmed18Plus: true,
-      avatarUrl: profile?.avatarUrl ?? null,
+      avatarUrl,
       occupation: occupation.trim(),
       companyOrUniversity: companyOrUniversity.trim(),
       preferredCity,
       journeyMode,
+      isDiscoverable,
+      showWorkplace,
       bio: bio.trim(),
       budgetMinInr: budgetMinInr ? Number(budgetMinInr) : null,
       budgetMaxInr: budgetMaxInr ? Number(budgetMaxInr) : null,
@@ -178,10 +232,13 @@ function ProfileContent({
         fullName: parsed.data.fullName,
         age: parsed.data.age ?? null,
         ageConfirmed18Plus: true,
+        avatarUrl: parsed.data.avatarUrl ?? null,
         occupation: parsed.data.occupation,
         companyOrUniversity: parsed.data.companyOrUniversity,
         preferredCity: parsed.data.preferredCity,
         journeyMode: parsed.data.journeyMode,
+        isDiscoverable: parsed.data.isDiscoverable ?? true,
+        showWorkplace: parsed.data.showWorkplace ?? true,
         bio: parsed.data.bio ?? "",
         onboardingCompleted: true,
       },
@@ -219,19 +276,34 @@ function ProfileContent({
         <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
-              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#1B5E42] text-base font-semibold text-white">
-                {getInitials(fullName || "RM")}
+              <div className="flex h-14 w-14 items-center justify-center overflow-hidden rounded-xl bg-[#1B5E42] text-base font-semibold text-white">
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarUrl} alt={fullName || "Profile"} className="h-full w-full object-cover" />
+                ) : (
+                  getInitials(fullName || "RM")
+                )}
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-xl font-semibold text-[#141C24]">
                     {fullName || "Your Profile"}
                   </h1>
-                  <Badge variant="accent">18+ Confirmed</Badge>
+                  <Badge variant="accent">18+ Self-Confirmed</Badge>
                 </div>
                 <p className="text-sm text-[#4A5562]">
                   {userEmail ?? "Session active"} • {preferredCity}
                 </p>
+                <label className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-[#1B5E42] hover:underline cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  {avatarUrl ? "Change photo" : "Upload photo"}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarUpload}
+                    className="sr-only"
+                  />
+                </label>
               </div>
             </div>
             <Link href="/matches">
@@ -328,6 +400,40 @@ function ProfileContent({
                   Bio
                 </FieldLabel>
                 <Textarea id="pr-bio" value={bio} onChange={(e) => setBio(e.target.value)} />
+              </div>
+
+              <div className="space-y-2.5 rounded-xl border border-[#E6E1D8] bg-[#FAF8F5] p-4">
+                <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#1B5E42]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Privacy & Sharing Controls
+                </p>
+                <label className="flex items-start gap-2.5 text-xs text-[#4A5562] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isDiscoverable}
+                    onChange={(e) => setIsDiscoverable(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#D2CBC0] accent-[#1B5E42]"
+                  />
+                  <span>
+                    <strong className="text-[#141C24]">Appear in Flatmate Discovery:</strong> Allow
+                    other verified 18+ members to see my compatibility score and send introductions.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-xs text-[#4A5562] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showWorkplace}
+                    onChange={(e) => setShowWorkplace(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#D2CBC0] accent-[#1B5E42]"
+                  />
+                  <span>
+                    <strong className="text-[#141C24]">Show workplace / university:</strong> Display
+                    my organization name on my flatmate profile modal.
+                  </span>
+                </label>
+                <p className="text-[11px] text-[#6E7885]">
+                  Your email address and phone details are never shown publicly on discovery cards.
+                </p>
               </div>
             </CardContent>
           </Card>
@@ -537,9 +643,17 @@ function ProfileContent({
                 <Card key={listing.id}>
                   <CardContent className="flex items-start justify-between gap-3">
                     <div>
-                      <Badge variant={listing.isDemo ? "warning" : "accent"}>
-                        {listing.isDemo ? "Demo Listing" : "Active"}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={listing.isDemo ? "warning" : "accent"}>
+                          {listing.isDemo ? "Demo Listing" : "Community"}
+                        </Badge>
+                        <Badge
+                          variant={listing.status === "active" ? "accent" : "neutral"}
+                          className="capitalize"
+                        >
+                          {listing.status}
+                        </Badge>
+                      </div>
                       <h3 className="mt-2 text-sm font-semibold text-[#141C24]">
                         {listing.title}
                       </h3>
@@ -550,22 +664,60 @@ function ProfileContent({
                         </span>
                       </p>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => deletePropertyListing(listing.id)}
-                      aria-label="Delete listing"
-                      className="text-[#B42318] hover:bg-[#FEF3F2]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Link href={`/properties/create?edit=${listing.id}`}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label="Edit listing"
+                          className="text-[#1B5E42] hover:bg-[#EAF3EE]"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </Button>
+                      </Link>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => deletePropertyListing(listing.id)}
+                        aria-label="Delete listing"
+                        className="text-[#B42318] hover:bg-[#FEF3F2]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               ))}
             </div>
           )}
         </section>
+
+        {blockedUserIds.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold text-[#141C24]">
+              Blocked Members ({blockedUserIds.length})
+            </h2>
+            <Card>
+              <CardContent className="divide-y divide-[#E6E1D8]">
+                {blockedUserIds.map((id) => (
+                  <div key={id} className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <span className="text-xs font-mono text-[#4A5562]">Member ID: {id}</span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => unblockUser(id)}
+                    >
+                      Unblock
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </section>
+        )}
       </div>
   );
 }

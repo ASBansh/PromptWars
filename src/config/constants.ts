@@ -130,3 +130,21 @@ export const COMMON_HOUSE_RULES = [
   "No pets",
   "Pets welcome",
 ] as const;
+
+export const DEFAULT_CITY_IMAGES: Record<string, string> = {
+  Bengaluru: "/images/properties/flat-bengaluru.svg",
+  Mumbai: "/images/properties/flat-mumbai.svg",
+  Pune: "/images/properties/flat-pune.svg",
+  "Delhi NCR": "/images/properties/flat-delhi.svg",
+  Hyderabad: "/images/properties/flat-hyderabad.svg",
+  Kolkata: "/images/properties/flat-kolkata.svg",
+  Chennai: "/images/properties/flat-chennai.svg",
+};
+
+export const REPORT_REASONS = [
+  { value: "spam_or_broker", label: "Unwanted broker / spam / commercial solicitation" },
+  { value: "misleading_listing", label: "Misleading rent, photos, or listing details" },
+  { value: "harassment", label: "Harassment or disrespectful messages" },
+  { value: "unsafe_or_underage", label: "Safety concern or suspected underage user (<18)" },
+  { value: "other", label: "Other safety or trust concern" },
+] as const;
