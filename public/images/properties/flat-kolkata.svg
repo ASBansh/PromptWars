@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <rect width="800" height="520" fill="#F3EFE9"/>
+  <rect x="44" y="40" width="712" height="440" rx="20" fill="#FAF8F5" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="88" y="86" width="624" height="214" rx="14" fill="#F7F3EC" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="122" y="116" width="180" height="154" rx="10" fill="#EAF3EE" stroke="#C4DFD1" stroke-width="2"/>
+  <rect x="330" y="116" width="348" height="154" rx="10" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="360" y="148" width="190" height="14" rx="7" fill="#1B5E42"/>
+  <rect x="360" y="178" width="276" height="10" rx="5" fill="#D2CBC0"/>
+  <rect x="360" y="202" width="230" height="10" rx="5" fill="#E6E1D8"/>
+  <rect x="88" y="328" width="624" height="110" rx="14" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <text x="118" y="388" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#141C24">Salt Lake Sector V • Furnished Study Room</text>
+</svg>

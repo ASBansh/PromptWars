@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <rect width="800" height="520" fill="#F3EFE9"/>
+  <rect x="44" y="40" width="712" height="440" rx="20" fill="#FAF8F5" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="88" y="88" width="290" height="344" rx="14" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="114" y="114" width="238" height="184" rx="10" fill="#EAF3EE"/>
+  <rect x="144" y="160" width="178" height="108" rx="8" fill="#FFFFFF" stroke="#C4DFD1" stroke-width="2"/>
+  <rect x="114" y="324" width="160" height="14" rx="7" fill="#141C24"/>
+  <rect x="114" y="352" width="210" height="10" rx="5" fill="#D2CBC0"/>
+  <rect x="114" y="378" width="120" height="24" rx="6" fill="#EAF3EE"/>
+  <rect x="406" y="88" width="306" height="160" rx="14" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="406" y="272" width="306" height="160" rx="14" fill="#F8F5F0" stroke="#E6E1D8" stroke-width="2"/>
+  <text x="434" y="152" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#141C24">Viman Nagar • Sunlit 3BHK</text>
+  <rect x="434" y="176" width="220" height="10" rx="5" fill="#D2CBC0"/>
+  <rect x="434" y="200" width="160" height="10" rx="5" fill="#E6E1D8"/>
+  <rect x="434" y="324" width="190" height="14" rx="7" fill="#1B5E42"/>
+  <rect x="434" y="352" width="240" height="10" rx="5" fill="#D2CBC0"/>
+</svg>

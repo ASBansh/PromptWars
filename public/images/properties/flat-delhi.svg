@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" fill="none">
+  <rect width="800" height="520" fill="#F2EEE8"/>
+  <rect x="44" y="40" width="712" height="440" rx="20" fill="#FAF8F5" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="88" y="84" width="624" height="236" rx="14" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <rect x="120" y="114" width="260" height="176" rx="10" fill="#F3EFE9"/>
+  <rect x="410" y="114" width="270" height="176" rx="10" fill="#EAF3EE"/>
+  <circle cx="250" cy="202" r="46" fill="#FFFFFF" stroke="#D2CBC0" stroke-width="2"/>
+  <rect x="444" y="152" width="202" height="100" rx="8" fill="#FFFFFF" stroke="#C4DFD1" stroke-width="2"/>
+  <rect x="88" y="346" width="624" height="92" rx="14" fill="#FFFFFF" stroke="#E6E1D8" stroke-width="2"/>
+  <text x="118" y="398" font-family="system-ui, sans-serif" font-size="18" font-weight="600" fill="#141C24">Hauz Khas • Quiet Balcony Suite</text>
+  <rect x="520" y="378" width="160" height="28" rx="6" fill="#EAF3EE"/>
+</svg>

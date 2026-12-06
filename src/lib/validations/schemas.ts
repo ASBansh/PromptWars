@@ -1,0 +1,148 @@
+import { z } from "zod";
+import { MINIMUM_ELIGIBLE_AGE } from "@/config/constants";
+
+export const loginSchema = z.object({
+  email: z.string().trim().email("Please enter a valid email address."),
+  password: z.string().min(8, "Password must be at least 8 characters."),
+});
+
+export const signupSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Please enter your full name."),
+    email: z.string().trim().email("Please enter a valid email address."),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters.")
+      .regex(/[A-Za-z]/, "Include at least one letter.")
+      .regex(/[0-9]/, "Include at least one number."),
+    confirmPassword: z.string(),
+    confirm18Plus: z.boolean().refine((v) => v === true, {
+      message: "You must confirm that you are 18 years or older to use Roomie.",
+    }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match.",
+    path: ["confirmPassword"],
+  });
+
+export const onboardingSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Full name is required (at least 2 characters)."),
+    age: z
+      .number({ error: "Enter a valid age." })
+      .int()
+      .min(MINIMUM_ELIGIBLE_AGE, `Roomie is strictly for adults aged ${MINIMUM_ELIGIBLE_AGE}+.`)
+      .max(99, "Please enter a valid age.")
+      .nullable()
+      .optional(),
+    ageConfirmed18Plus: z.boolean().refine((val) => val === true, {
+      message: "Please confirm you are 18 years or older.",
+    }),
+    avatarUrl: z.string().trim().optional().nullable(),
+    occupation: z.string().trim().min(2, "Occupation or course of study is required."),
+    companyOrUniversity: z.string().trim().optional(),
+    preferredCity: z.string().trim().min(2, "Select your preferred city."),
+    journeyMode: z.enum([
+      "has_flat_needs_flatmate",
+      "needs_flat_with_flatmate",
+      "find_flat_together",
+    ]),
+    bio: z.string().trim().max(400, "Keep your bio under 400 characters.").optional(),
+
+    budgetMinInr: z.number().int().min(2000, "Minimum budget must be at least ₹2,000.").max(200000).nullable().optional(),
+    budgetMaxInr: z.number().int().min(3000, "Maximum budget must be at least ₹3,000.").max(250000).nullable().optional(),
+    preferredLocality: z.string().trim().optional(),
+    moveInDate: z.string().trim().optional().nullable(),
+    accommodationType: z
+      .enum(["private_room", "shared_room", "entire_flat_buddy_up", "studio_pg"])
+      .nullable()
+      .optional(),
+
+    cleanliness: z.enum(["structured", "moderate", "relaxed"]).nullable().optional(),
+    sleepSchedule: z.enum(["early_bird", "balanced", "night_owl"]).nullable().optional(),
+    foodPreference: z
+      .enum(["vegetarian", "eggetarian", "non_vegetarian", "flexible"])
+      .nullable()
+      .optional(),
+    socialLifestyle: z.enum(["quiet", "balanced", "social"]).nullable().optional(),
+    smokingPreference: z
+      .enum(["non_smoker", "outside_only", "smoker_ok"])
+      .nullable()
+      .optional(),
+    workRoutine: z
+      .enum(["office_hybrid", "remote_wfh", "student", "shift_flexible"])
+      .nullable()
+      .optional(),
+    guestPreference: z.enum(["rarely", "occasional", "frequent_ok"]).nullable().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.budgetMinInr && data.budgetMaxInr) {
+        return data.budgetMinInr <= data.budgetMaxInr;
+      }
+      return true;
+    },
+    {
+      message: "Minimum budget cannot exceed maximum budget.",
+      path: ["budgetMaxInr"],
+    }
+  );
+
+export const createPropertySchema = z
+  .object({
+    title: z.string().trim().min(8, "Title must be at least 8 characters.").max(110),
+    description: z
+      .string()
+      .trim()
+      .min(25, "Provide a helpful description (at least 25 characters).")
+      .max(1500),
+    city: z.string().trim().min(2, "City is required."),
+    locality: z.string().trim().min(2, "Locality is required."),
+    monthlyRentInr: z
+      .number({ error: "Enter monthly rent in INR." })
+      .int()
+      .min(2000, "Monthly rent must be at least ₹2,000.")
+      .max(250000, "Monthly rent seems unusually high."),
+    securityDepositInr: z
+      .number({ error: "Enter security deposit in INR." })
+      .int()
+      .min(0, "Security deposit cannot be negative.")
+      .max(1000000),
+    availableRooms: z.number().int().min(1, "At least 1 room must be available.").max(6),
+    totalBedrooms: z.number().int().min(1).max(8),
+    currentOccupants: z.number().int().min(0).max(10),
+    occupancySummary: z.string().trim().min(5, "Add brief occupancy details.").max(160),
+    accommodationType: z.enum([
+      "private_room",
+      "shared_room",
+      "entire_flat_buddy_up",
+      "studio_pg",
+    ]),
+    furnishing: z.enum(["fully_furnished", "semi_furnished", "unfurnished"]),
+    amenities: z.array(z.string()).min(1, "Select at least one amenity."),
+    houseRules: z.array(z.string()),
+    availableFrom: z.string().trim().min(4, "Select an availability date."),
+    imageUrls: z.array(z.string()).optional(),
+  })
+  .refine((data) => data.availableRooms <= data.totalBedrooms, {
+    message: "Available rooms cannot exceed total bedrooms.",
+    path: ["availableRooms"],
+  });
+
+export const connectionRequestSchema = z.object({
+  receiverId: z.string().trim().min(1),
+  propertyId: z.string().trim().optional().nullable(),
+  message: z
+    .string()
+    .trim()
+    .min(10, "Write a brief introduction (at least 10 characters).")
+    .max(500),
+});
+
+export const assistantQuerySchema = z.object({
+  prompt: z
+    .string()
+    .trim()
+    .min(4, "Describe what you are looking for (at least 4 characters).")
+    .max(800, "Keep your query under 800 characters."),
+});
