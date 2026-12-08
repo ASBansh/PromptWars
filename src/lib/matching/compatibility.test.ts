@@ -151,4 +151,60 @@ describe("calculateCompatibility", () => {
     const ba = calculateCompatibility(other, basePrefs);
     expect(ab.score).toBe(ba.score);
   });
+
+  it("handles reversed budget boundaries consistently", () => {
+    const reversed = {
+      ...basePrefs,
+      userId: "user-reversed",
+      budgetMinInr: 18000,
+      budgetMaxInr: 12000,
+    };
+    const normalized = {
+      ...basePrefs,
+      userId: "user-normalized",
+      budgetMinInr: 12000,
+      budgetMaxInr: 18000,
+    };
+
+    expect(calculateCompatibility(basePrefs, reversed).score).toBe(
+      calculateCompatibility(basePrefs, normalized).score
+    );
+  });
+
+  it("derives effective ranges for max-only and min-only budgets", () => {
+    const maxOnly: UserPreferences = {
+      ...basePrefs,
+      userId: "user-max-only",
+      budgetMinInr: null,
+      budgetMaxInr: 18000,
+    };
+    const minOnly: UserPreferences = {
+      ...basePrefs,
+      userId: "user-min-only",
+      budgetMinInr: 12000,
+      budgetMaxInr: null,
+    };
+
+    const maxResult = calculateCompatibility(basePrefs, maxOnly);
+    const minResult = calculateCompatibility(basePrefs, minOnly);
+
+    expect(maxResult.dimensions.find((d) => d.key === "budget")?.knownFields).toBe(2);
+    expect(minResult.dimensions.find((d) => d.key === "budget")?.knownFields).toBe(2);
+    expect(maxResult.score).toBeGreaterThanOrEqual(40);
+    expect(minResult.score).toBeGreaterThanOrEqual(40);
+  });
+
+  it("treats an invalid move-in date as missing accommodation data", () => {
+    const invalidDate: UserPreferences = {
+      ...basePrefs,
+      userId: "user-invalid-date",
+      moveInDate: "not-a-date",
+    };
+
+    const result = calculateCompatibility(basePrefs, invalidDate);
+    const accommodation = result.dimensions.find((d) => d.key === "accommodation");
+
+    expect(accommodation?.knownFields).toBe(1);
+    expect(result.missingFactors).toContain("Move-in date");
+  });
 });

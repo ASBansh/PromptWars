@@ -44,7 +44,13 @@ const STEPS = [
 ] as const;
 
 export default function OnboardingPage() {
-  const { profile, preferences, isDemoMode, saveProfileAndPreferences } = useRoomie();
+  const {
+    profile,
+    preferences,
+    isDemoMode,
+    error: dataError,
+    saveProfileAndPreferences,
+  } = useRoomie();
 
   return (
     <ProtectedGate
@@ -56,6 +62,7 @@ export default function OnboardingPage() {
         profile={profile}
         preferences={preferences}
         isDemoMode={isDemoMode}
+        dataError={dataError}
         saveProfileAndPreferences={saveProfileAndPreferences}
       />
     </ProtectedGate>
@@ -66,11 +73,13 @@ function OnboardingForm({
   profile,
   preferences,
   isDemoMode,
+  dataError,
   saveProfileAndPreferences,
 }: {
   profile: ReturnType<typeof useRoomie>["profile"];
   preferences: ReturnType<typeof useRoomie>["preferences"];
   isDemoMode: boolean;
+  dataError: ReturnType<typeof useRoomie>["error"];
   saveProfileAndPreferences: ReturnType<typeof useRoomie>["saveProfileAndPreferences"];
 }) {
   const router = useRouter();
@@ -320,6 +329,11 @@ function OnboardingForm({
         {error && (
           <div className="mb-5">
             <ErrorBanner message={error} />
+          </div>
+        )}
+        {!error && dataError && (
+          <div className="mb-5">
+            <ErrorBanner message={dataError} />
           </div>
         )}
 

@@ -1,6 +1,25 @@
 import { z } from "zod";
 import { MINIMUM_ELIGIBLE_AGE } from "@/config/constants";
 
+function isValidFutureDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) return false;
+
+  const now = new Date();
+  const today = [
+    now.getUTCFullYear(),
+    String(now.getUTCMonth() + 1).padStart(2, "0"),
+    String(now.getUTCDate()).padStart(2, "0"),
+  ].join("-");
+  return value >= today;
+}
+
 export const loginSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address."),
   password: z.string().min(8, "Password must be at least 8 characters."),
@@ -54,7 +73,12 @@ export const onboardingSchema = z
     budgetMinInr: z.number().int().min(2000, "Minimum budget must be at least ₹2,000.").max(200000).nullable().optional(),
     budgetMaxInr: z.number().int().min(3000, "Maximum budget must be at least ₹3,000.").max(250000).nullable().optional(),
     preferredLocality: z.string().trim().optional(),
-    moveInDate: z.string().trim().optional().nullable(),
+    moveInDate: z
+      .string()
+      .trim()
+      .refine(isValidFutureDate, "Move-in date must be valid and cannot be in the past.")
+      .optional()
+      .nullable(),
     accommodationType: z
       .enum(["private_room", "shared_room", "entire_flat_buddy_up", "studio_pg"])
       .nullable()
@@ -123,7 +147,10 @@ export const createPropertySchema = z
     furnishing: z.enum(["fully_furnished", "semi_furnished", "unfurnished"]),
     amenities: z.array(z.string()).min(1, "Select at least one amenity."),
     houseRules: z.array(z.string()),
-    availableFrom: z.string().trim().min(4, "Select an availability date."),
+    availableFrom: z
+      .string()
+      .trim()
+      .refine(isValidFutureDate, "Availability date must be valid and cannot be in the past."),
     imageUrls: z.array(z.string()).optional(),
   })
   .refine((data) => data.availableRooms <= data.totalBedrooms, {

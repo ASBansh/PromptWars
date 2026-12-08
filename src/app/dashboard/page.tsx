@@ -20,9 +20,10 @@ import { useRoomie } from "@/components/providers/roomie-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { DemoModeBanner } from "@/components/ui/states";
+import { DemoModeBanner, ErrorBanner } from "@/components/ui/states";
 import { INDIAN_CITIES, JOURNEY_MODES } from "@/config/constants";
 import { calculateCompatibility } from "@/lib/matching/compatibility";
+import { calculateProfileCompletionPercent } from "@/lib/profile-state";
 import { formatBudgetRange, getInitials } from "@/lib/utils/format";
 import type { Property } from "@/types";
 
@@ -37,27 +38,15 @@ export default function DashboardPage() {
     savedPropertyIds,
     toggleSaveProperty,
     isDemoMode,
+    error,
+    refreshData,
   } = useRoomie();
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
 
-  const completionPercent = useMemo(() => {
-    if (!profile || !preferences) return 0;
-    const checks = [
-      Boolean(profile.fullName),
-      Boolean(profile.occupation),
-      Boolean(profile.preferredCity),
-      Boolean(profile.bio),
-      Boolean(preferences.budgetMaxInr),
-      Boolean(preferences.preferredLocality),
-      Boolean(preferences.accommodationType),
-      Boolean(preferences.cleanliness),
-      Boolean(preferences.sleepSchedule),
-      Boolean(preferences.foodPreference),
-      Boolean(preferences.smokingPreference),
-      Boolean(preferences.workRoutine),
-    ];
-    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
-  }, [profile, preferences]);
+  const completionPercent = useMemo(
+    () => calculateProfileCompletionPercent(profile, preferences),
+    [profile, preferences]
+  );
 
   const rankedFlatmates = useMemo(() => {
     if (!preferences) return [];
@@ -135,6 +124,7 @@ export default function DashboardPage() {
     >
       <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-6 lg:px-8">
         {isDemoMode && <DemoModeBanner contextLabel="Dashboard (Demo Mode)" />}
+        {error && <ErrorBanner message={error} onRetry={refreshData} />}
 
         {/* Welcome & Profile Completion */}
         <div className="grid gap-6 lg:grid-cols-12">

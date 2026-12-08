@@ -18,6 +18,12 @@ import {
 } from "@/lib/demo-data";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { mergeDemoProfileAndPreferences } from "@/lib/profile-state";
+import {
+  hydrateCurrentUserBeforeProperties,
+  saveProfileAndPreferences as saveSupabaseProfileAndPreferences,
+  type ReadSingleRow,
+} from "@/lib/supabase/profile-hydration";
 import type {
   ConnectionRequest,
   ConnectionStatus,
@@ -305,7 +311,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const loadSupabaseData = useCallback(async () => {
+  const loadSupabaseData = useCallback(async (skipCurrentUserHydration = false) => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
@@ -314,43 +320,86 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     try {
       const {
         data: { user },
+        error: authErr,
       } = await supabase.auth.getUser();
+      if (authErr) throw authErr;
 
       setSupaUserId(user?.id ?? null);
       setSupaEmail(user?.email ?? null);
 
-      const propsQuery = user
-        ? supabase
-            .from("properties")
-            .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
-            .or(`status.eq.active,owner_id.eq.${user.id}`)
-            .order("created_at", { ascending: false })
-        : supabase
-            .from("properties")
-            .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
-            .eq("status", "active")
-            .order("created_at", { ascending: false });
+      const loadProperties = async () => {
+        const propsQuery = user
+          ? supabase
+              .from("properties")
+              .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
+              .or(`status.eq.active,owner_id.eq.${user.id}`)
+              .order("created_at", { ascending: false })
+          : supabase
+              .from("properties")
+              .select("*, property_images(*), profiles:owner_id(full_name, occupation)")
+              .eq("status", "active")
+              .order("created_at", { ascending: false });
 
-      const { data: propsRows, error: propsErr } = await propsQuery;
-      if (propsErr) throw propsErr;
+        const { data: propsRows, error: propsErr } = await propsQuery;
+        if (propsErr) throw propsErr;
 
-      const mappedProps = (propsRows ?? []).map((row) =>
-        mapPropertyRow(row as Record<string, unknown>)
-      );
-      setSupaProperties(mappedProps);
+        setSupaProperties(
+          (propsRows ?? []).map((row) => mapPropertyRow(row as Record<string, unknown>))
+        );
+      };
 
       if (user) {
+        if (skipCurrentUserHydration) {
+          await loadProperties();
+        } else {
+          await hydrateCurrentUserBeforeProperties(
+            async (): ReturnType<ReadSingleRow> => {
+              const result = await supabase
+                .from("profiles")
+                .select("*")
+                .eq("id", user.id)
+                .maybeSingle();
+              return {
+                data: result.data as Record<string, unknown> | null,
+                error: result.error,
+              };
+            },
+            async (): ReturnType<ReadSingleRow> => {
+              const result = await supabase
+                .from("user_preferences")
+                .select("*")
+                .eq("user_id", user.id)
+                .maybeSingle();
+              return {
+                data: result.data as Record<string, unknown> | null,
+                error: result.error,
+              };
+            },
+            ({ profile: selfProfileRow, preferences: selfPrefsRow }) => {
+              const resolvedSelfProfile = selfProfileRow
+                ? mapProfileRow(selfProfileRow)
+                : createEmptyUserProfile(
+                    user.id,
+                    String(user.user_metadata?.full_name ?? "New Member")
+                  );
+              setSupaProfile(resolvedSelfProfile);
+              setSupaPrefs(
+                selfPrefsRow
+                  ? mapPreferencesRow(selfPrefsRow)
+                  : createEmptyPreferences(user.id)
+              );
+            },
+            loadProperties
+          );
+        }
+
         const [
-          { data: selfProfileRow },
-          { data: selfPrefsRow },
           { data: discoverProfiles },
           { data: discoverPrefs },
           { data: connRows },
           { data: savedRows },
           { data: blockRows },
         ] = await Promise.all([
-          supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-          supabase.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle(),
           supabase
             .from("profiles")
             .select("*")
@@ -367,20 +416,6 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
           supabase.from("saved_properties").select("property_id").eq("user_id", user.id),
           supabase.from("user_blocks").select("blocked_id").eq("blocker_id", user.id),
         ]);
-
-        const resolvedSelfProfile = selfProfileRow
-          ? mapProfileRow(selfProfileRow as Record<string, unknown>)
-          : createEmptyUserProfile(
-              user.id,
-              String(user.user_metadata?.full_name ?? "New Member")
-            );
-        setSupaProfile(resolvedSelfProfile);
-
-        setSupaPrefs(
-          selfPrefsRow
-            ? mapPreferencesRow(selfPrefsRow as Record<string, unknown>)
-            : createEmptyPreferences(user.id)
-        );
 
         const prefsMap = new Map(
           (discoverPrefs ?? []).map((p: Record<string, unknown>) => [String(p.user_id), p])
@@ -505,6 +540,7 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       } else {
         setSupaProfile(null);
         setSupaPrefs(null);
+        await loadProperties();
         setSupaFlatmates([]);
         setSupaConnections([]);
         setSupaSavedIds([]);
@@ -685,19 +721,13 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
     async (profilePatch: Partial<Profile>, preferencesPatch: Partial<UserPreferences>) => {
       if (!supabaseEnabled) {
         updateDemoState((prev) => {
-          const nextProfile: Profile = {
-            ...prev.profile,
-            ...profilePatch,
-            updatedAt: new Date().toISOString(),
-          };
-          const nextPrefs: UserPreferences = {
-            ...prev.preferences,
-            ...preferencesPatch,
-            preferredCity:
-              preferencesPatch.preferredCity ??
-              nextProfile.preferredCity ??
-              prev.preferences.preferredCity,
-          };
+          const { profile: nextProfile, preferences: nextPrefs } =
+            mergeDemoProfileAndPreferences(
+              prev.profile,
+              prev.preferences,
+              profilePatch,
+              preferencesPatch
+            );
           return {
             ...prev,
             signedIn: true,
@@ -742,36 +772,48 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
         onboarding_completed: nextProfile.onboardingCompleted,
       };
 
-      let { error: pErr } = await supabase.from("profiles").upsert(profileRecord);
-      // Graceful compatibility if migration 0002 has not been applied yet on the project
-      if (pErr && pErr.message.includes("show_workplace")) {
-        delete profileRecord.show_workplace;
-        const retry = await supabase.from("profiles").upsert(profileRecord);
-        pErr = retry.error;
-      }
+      const saveResult = await saveSupabaseProfileAndPreferences(
+        async () => {
+          let { error: profileError } = await supabase
+            .from("profiles")
+            .upsert(profileRecord);
+          // Graceful compatibility if migration 0002 has not been applied yet on the project
+          if (profileError && profileError.message.includes("show_workplace")) {
+            delete profileRecord.show_workplace;
+            const retry = await supabase.from("profiles").upsert(profileRecord);
+            profileError = retry.error;
+          }
+          return { error: profileError };
+        },
+        async () => {
+          const { error: preferencesError } = await supabase
+            .from("user_preferences")
+            .upsert({
+              user_id: supaUserId,
+              budget_min_inr: nextPrefs.budgetMinInr,
+              budget_max_inr: nextPrefs.budgetMaxInr,
+              preferred_city: nextPrefs.preferredCity,
+              preferred_locality: nextPrefs.preferredLocality,
+              move_in_date: nextPrefs.moveInDate,
+              accommodation_type: nextPrefs.accommodationType,
+              cleanliness: nextPrefs.cleanliness,
+              sleep_schedule: nextPrefs.sleepSchedule,
+              food_preference: nextPrefs.foodPreference,
+              social_lifestyle: nextPrefs.socialLifestyle,
+              smoking_preference: nextPrefs.smokingPreference,
+              work_routine: nextPrefs.workRoutine,
+              guest_preference: nextPrefs.guestPreference,
+            });
+          return { error: preferencesError };
+        },
+        () => {
+          setSupaProfile({ ...nextProfile, updatedAt: new Date().toISOString() });
+          setSupaPrefs(nextPrefs);
+        }
+      );
+      if (!saveResult.ok) return saveResult;
 
-      if (pErr) return { ok: false, error: pErr.message };
-
-      const { error: prefErr } = await supabase.from("user_preferences").upsert({
-        user_id: supaUserId,
-        budget_min_inr: nextPrefs.budgetMinInr,
-        budget_max_inr: nextPrefs.budgetMaxInr,
-        preferred_city: nextPrefs.preferredCity,
-        preferred_locality: nextPrefs.preferredLocality,
-        move_in_date: nextPrefs.moveInDate,
-        accommodation_type: nextPrefs.accommodationType,
-        cleanliness: nextPrefs.cleanliness,
-        sleep_schedule: nextPrefs.sleepSchedule,
-        food_preference: nextPrefs.foodPreference,
-        social_lifestyle: nextPrefs.socialLifestyle,
-        smoking_preference: nextPrefs.smokingPreference,
-        work_routine: nextPrefs.workRoutine,
-        guest_preference: nextPrefs.guestPreference,
-      });
-
-      if (prefErr) return { ok: false, error: prefErr.message };
-
-      await loadSupabaseData();
+      await loadSupabaseData(true);
       return { ok: true };
     },
     [supabaseEnabled, updateDemoState, supaUserId, supaProfile, supaPrefs, loadSupabaseData]

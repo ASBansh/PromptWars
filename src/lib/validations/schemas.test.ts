@@ -137,4 +137,139 @@ describe("Roomie validation schemas", () => {
       assistantSearchFiltersSchema.safeParse({}).success
     ).toBe(true);
   });
+
+  it("accepts minimum and maximum supported budget boundaries", () => {
+    const base = {
+      fullName: "Boundary User",
+      age: 22,
+      ageConfirmed18Plus: true,
+      occupation: "Professional",
+      preferredCity: "Bengaluru",
+      journeyMode: "find_flat_together" as const,
+    };
+
+    expect(onboardingSchema.safeParse({
+      ...base,
+      budgetMinInr: 2000,
+      budgetMaxInr: 3000,
+    }).success).toBe(true);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      budgetMinInr: 200000,
+      budgetMaxInr: 250000,
+    }).success).toBe(true);
+  });
+
+  it("accepts one-sided onboarding budget ranges", () => {
+    const base = {
+      fullName: "Range User",
+      age: 25,
+      ageConfirmed18Plus: true,
+      occupation: "Professional",
+      preferredCity: "Mumbai",
+      journeyMode: "needs_flat_with_flatmate" as const,
+    };
+
+    expect(onboardingSchema.safeParse({
+      ...base,
+      budgetMinInr: 12000,
+      budgetMaxInr: null,
+    }).success).toBe(true);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      budgetMinInr: null,
+      budgetMaxInr: 18000,
+    }).success).toBe(true);
+  });
+
+  it("rejects invalid and past move-in dates", () => {
+    const base = {
+      fullName: "Date User",
+      age: 24,
+      ageConfirmed18Plus: true,
+      occupation: "Professional",
+      preferredCity: "Pune",
+      journeyMode: "find_flat_together" as const,
+    };
+    const today = new Date();
+    const todayDate = [
+      today.getUTCFullYear(),
+      String(today.getUTCMonth() + 1).padStart(2, "0"),
+      String(today.getUTCDate()).padStart(2, "0"),
+    ].join("-");
+
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: undefined,
+    }).success).toBe(true);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: null,
+    }).success).toBe(true);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: todayDate,
+    }).success).toBe(true);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: "not-a-date",
+    }).success).toBe(false);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: "2027-02-30",
+    }).success).toBe(false);
+    expect(onboardingSchema.safeParse({
+      ...base,
+      moveInDate: "2000-01-01",
+    }).success).toBe(false);
+  });
+
+  it("enforces property rent boundaries and rejects past availability dates", () => {
+    const base = {
+      title: "Spacious room near the metro",
+      description: "Clean sunlit bedroom in a residential neighborhood near the metro.",
+      city: "Bengaluru",
+      locality: "Indiranagar",
+      securityDepositInr: 40000,
+      availableRooms: 1,
+      totalBedrooms: 2,
+      currentOccupants: 1,
+      occupancySummary: "1 resident",
+      accommodationType: "private_room" as const,
+      furnishing: "fully_furnished" as const,
+      amenities: ["High-speed Wi-Fi"],
+      houseRules: ["No smoking indoors"],
+    };
+
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 2000,
+      availableFrom: "2099-01-01",
+    }).success).toBe(true);
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 250000,
+      availableFrom: "2099-01-01",
+    }).success).toBe(true);
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 1999,
+      availableFrom: "2099-01-01",
+    }).success).toBe(false);
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 250001,
+      availableFrom: "2099-01-01",
+    }).success).toBe(false);
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 16000,
+      availableFrom: "2027-02-30",
+    }).success).toBe(false);
+    expect(createPropertySchema.safeParse({
+      ...base,
+      monthlyRentInr: 16000,
+      availableFrom: "2000-01-01",
+    }).success).toBe(false);
+  });
 });
