@@ -176,3 +176,38 @@ export const reportSchema = z.object({
     .min(10, "Please describe the issue briefly (at least 10 characters).")
     .max(600, "Keep report details under 600 characters."),
 });
+export const assistantSearchFiltersSchema = z.object({
+  city: z.string().trim().min(1).max(100).optional(),
+  locality: z.string().trim().min(1).max(100).optional(),
+
+  maxBudgetInr: z.number().int().positive().max(10_000_000).optional(),
+  minBudgetInr: z.number().int().positive().max(10_000_000).optional(),
+
+  furnishing: z
+    .enum(["fully_furnished", "semi_furnished", "unfurnished"])
+    .optional(),
+
+  accommodationType: z
+    .enum([
+      "private_room",
+      "shared_room",
+      "entire_flat_buddy_up",
+      "studio_pg",
+    ])
+    .optional(),
+
+  lifestyleKeywords: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
+  occupationKeyword: z.string().trim().min(1).max(80).optional(),
+  moveInTiming: z.string().trim().min(1).max(100).optional(),
+
+  intent: z.enum(["properties", "flatmates", "both"]).optional(),
+}).refine(
+  (filters) =>
+    filters.minBudgetInr === undefined ||
+    filters.maxBudgetInr === undefined ||
+    filters.minBudgetInr <= filters.maxBudgetInr,
+  {
+    message: "Minimum budget cannot exceed maximum budget.",
+    path: ["minBudgetInr"],
+  }
+);

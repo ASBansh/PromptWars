@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assistantSearchFiltersSchema,
   createPropertySchema,
   messageSchema,
   onboardingSchema,
@@ -93,6 +94,47 @@ describe("Roomie validation schemas", () => {
         reason: "spam_or_broker",
         details: "Account is asking for broker commission fees outside the platform.",
       }).success
+    ).toBe(true);
+  });
+  it("validates AI-generated accommodation search filters", () => {
+    // Accepts valid search filters
+    expect(
+      assistantSearchFiltersSchema.safeParse({
+        city: "Kolkata",
+        maxBudgetInr: 20000,
+        minBudgetInr: 10000,
+        furnishing: "fully_furnished",
+        accommodationType: "private_room",
+        lifestyleKeywords: ["student", "non-smoker"],
+        intent: "both",
+      }).success
+    ).toBe(true);
+
+    // Rejects invalid furnishing values
+    expect(
+      assistantSearchFiltersSchema.safeParse({
+        furnishing: "luxury_furnished",
+      }).success
+    ).toBe(false);
+
+    // Rejects negative budgets
+    expect(
+      assistantSearchFiltersSchema.safeParse({
+        maxBudgetInr: -5000,
+      }).success
+    ).toBe(false);
+
+    // Rejects minimum budget greater than maximum budget
+    expect(
+      assistantSearchFiltersSchema.safeParse({
+        minBudgetInr: 30000,
+        maxBudgetInr: 15000,
+      }).success
+    ).toBe(false);
+
+    // Accepts an empty filter object
+    expect(
+      assistantSearchFiltersSchema.safeParse({}).success
     ).toBe(true);
   });
 });

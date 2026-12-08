@@ -1,3 +1,4 @@
+import { assistantSearchFiltersSchema } from "@/lib/validations/schemas";
 import { GoogleGenAI, Type } from "@google/genai";
 import { CITY_LOCALITIES, INDIAN_CITIES, type IndianCity } from "@/config/constants";
 import { calculateCompatibility } from "@/lib/matching/compatibility";
@@ -232,7 +233,30 @@ User query: "${prompt}"`,
     return extractFiltersDeterministically(prompt);
   }
 
-  const parsed = JSON.parse(rawText) as AssistantSearchFilters;
+    let parsedJson: unknown;
+
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch {
+    return extractFiltersDeterministically(prompt);
+  }
+
+  const normalized =
+    parsedJson !== null &&
+    typeof parsedJson === "object" &&
+    !Array.isArray(parsedJson)
+      ? Object.fromEntries(
+          Object.entries(parsedJson).filter(([, value]) => value !== null)
+        )
+      : parsedJson;
+
+  const validation = assistantSearchFiltersSchema.safeParse(normalized);
+
+  if (!validation.success) {
+    return extractFiltersDeterministically(prompt);
+  }
+
+  const parsed = validation.data;
   const fallback = extractFiltersDeterministically(prompt);
   return {
     ...fallback,
