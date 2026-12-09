@@ -312,12 +312,16 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadSupabaseData = useCallback(async (skipCurrentUserHydration = false) => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
-
     setIsLoading(true);
     setError(null);
     try {
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        throw new Error(
+          "Supabase is enabled but the browser client is unavailable. Check the production build configuration."
+        );
+      }
+
       const {
         data: { user },
         error: authErr,
@@ -394,11 +398,11 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
         }
 
         const [
-          { data: discoverProfiles },
-          { data: discoverPrefs },
-          { data: connRows },
-          { data: savedRows },
-          { data: blockRows },
+          { data: discoverProfiles, error: discoverProfilesErr },
+          { data: discoverPrefs, error: discoverPrefsErr },
+          { data: connRows, error: connRowsErr },
+          { data: savedRows, error: savedRowsErr },
+          { data: blockRows, error: blockRowsErr },
         ] = await Promise.all([
           supabase
             .from("profiles")
@@ -416,6 +420,22 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
           supabase.from("saved_properties").select("property_id").eq("user_id", user.id),
           supabase.from("user_blocks").select("blocked_id").eq("blocker_id", user.id),
         ]);
+
+        if (discoverProfilesErr) {
+          throw new Error(`Unable to load flatmate profiles: ${discoverProfilesErr.message}`);
+        }
+        if (discoverPrefsErr) {
+          throw new Error(`Unable to load flatmate preferences: ${discoverPrefsErr.message}`);
+        }
+        if (connRowsErr) {
+          throw new Error(`Unable to load connection requests: ${connRowsErr.message}`);
+        }
+        if (savedRowsErr) {
+          throw new Error(`Unable to load saved listings: ${savedRowsErr.message}`);
+        }
+        if (blockRowsErr) {
+          throw new Error(`Unable to load blocked members: ${blockRowsErr.message}`);
+        }
 
         const prefsMap = new Map(
           (discoverPrefs ?? []).map((p: Record<string, unknown>) => [String(p.user_id), p])
@@ -451,14 +471,24 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
           )
         );
 
-        const [{ data: participantRows }, { data: connPropRows }] = await Promise.all([
+        const [
+          { data: participantRows, error: participantRowsErr },
+          { data: connPropRows, error: connPropRowsErr },
+        ] = await Promise.all([
           participantIds.length > 0
             ? supabase.from("profiles").select("*").in("id", participantIds)
-            : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+            : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
           connPropertyIds.length > 0
             ? supabase.from("properties").select("id, title").in("id", connPropertyIds)
-            : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+            : Promise.resolve({ data: [] as Record<string, unknown>[], error: null }),
         ]);
+
+        if (participantRowsErr) {
+          throw new Error(`Unable to load connection participant profiles: ${participantRowsErr.message}`);
+        }
+        if (connPropRowsErr) {
+          throw new Error(`Unable to load connection property details: ${connPropRowsErr.message}`);
+        }
 
         const participantMap = new Map(
           (participantRows ?? []).map((p: Record<string, unknown>) => [String(p.id), p])
@@ -586,17 +616,31 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    let unsubscribe = () => {};
     const initId = window.setTimeout(() => {
+      let supabase: ReturnType<typeof getSupabaseBrowserClient>;
+      try {
+        supabase = getSupabaseBrowserClient();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to initialize Supabase.");
+        setIsLoading(false);
+        return;
+      }
+      if (!supabase) {
+        setError("Supabase is enabled but the browser client is unavailable.");
+        setIsLoading(false);
+        return;
+      }
+
+      const { data: sub } = supabase.auth.onAuthStateChange(() => {
+        void loadSupabaseData();
+      });
+      unsubscribe = () => sub.subscription.unsubscribe();
       void loadSupabaseData();
     }, 0);
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return () => window.clearTimeout(initId);
-    const { data: sub } = supabase.auth.onAuthStateChange(() => {
-      void loadSupabaseData();
-    });
     return () => {
       window.clearTimeout(initId);
-      sub.subscription.unsubscribe();
+      unsubscribe();
     };
   }, [supabaseEnabled, loadSupabaseData]);
 
@@ -948,9 +992,18 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (patch.images) {
-        await supabase.from("property_images").delete().eq("property_id", propertyId);
+        const { error: imageDeleteErr } = await supabase
+          .from("property_images")
+          .delete()
+          .eq("property_id", propertyId);
+        if (imageDeleteErr) {
+          return {
+            ok: false,
+            error: `Listing details were updated, but existing photos could not be replaced: ${imageDeleteErr.message}`,
+          };
+        }
         if (patch.images.length > 0) {
-          await supabase.from("property_images").insert(
+          const { error: imageInsertErr } = await supabase.from("property_images").insert(
             patch.images.map((img, idx) => ({
               property_id: propertyId,
               image_url: img.imageUrl,
@@ -958,6 +1011,12 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
               sort_order: idx,
             }))
           );
+          if (imageInsertErr) {
+            return {
+              ok: false,
+              error: `Listing details were updated, but new photos could not be saved: ${imageInsertErr.message}`,
+            };
+          }
         }
       }
 
@@ -1009,16 +1068,24 @@ export function RoomieProvider({ children }: { children: React.ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       if (!supabase || !supaUserId) return;
       if (supaSavedIds.includes(propertyId)) {
-        await supabase
+        const { error: deleteErr } = await supabase
           .from("saved_properties")
           .delete()
           .eq("user_id", supaUserId)
           .eq("property_id", propertyId);
+        if (deleteErr) {
+          setError(`Unable to remove the saved listing: ${deleteErr.message}`);
+          return;
+        }
       } else {
-        await supabase.from("saved_properties").insert({
+        const { error: insertErr } = await supabase.from("saved_properties").insert({
           user_id: supaUserId,
           property_id: propertyId,
         });
+        if (insertErr) {
+          setError(`Unable to save the listing: ${insertErr.message}`);
+          return;
+        }
       }
       await loadSupabaseData();
     },
